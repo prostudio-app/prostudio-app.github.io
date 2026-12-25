@@ -62,7 +62,10 @@ export function speedIntegral(speed: Speed, t: number): number {
 
 /** Source time (ms) shown by a clip at timeline time `ms`, held on the last frame if the source ends. */
 export function sourceTimeMs(c: Clip, ms: number, sourceDurationMs: number): number {
-  const local = Math.max(0, Math.min(1, (ms - c.startMs) / c.durationMs));
+  let local = Math.max(0, Math.min(1, (ms - c.startMs) / c.durationMs));
+  // freeze frame: the picture stops at `at` (0..1 of the clip) and holds
+  const freeze = c.effects.find((e) => e.type === "freeze");
+  if (freeze) local = Math.min(local, typeof freeze.params.at === "number" ? freeze.params.at : 0.55);
   const t = c.source.inMs + speedIntegral(c.source.speed, local) * c.durationMs;
   return Math.max(0, Math.min(t, Math.max(0, sourceDurationMs - 34)));
 }

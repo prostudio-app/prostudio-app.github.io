@@ -18,6 +18,15 @@ adding one.
 |---|---|---|
 | face_short.tflite (BlazeFace short range, float16) | Google MediaPipe model hub | Apache-2.0 |
 | efficientdet_lite0.tflite (int8, COCO labels) | Google MediaPipe model hub | Apache-2.0 |
+| deeplab_v3.tflite (subject cut-out for 2.5D depth, v2) | Google MediaPipe model hub | Apache-2.0 |
+
+## Fonts (shipped, v2 text library)
+
+| Font | Package | Licence |
+|---|---|---|
+| Manrope, Bebas Neue, Anton, Playfair Display, Pacifico, Caveat, Orbitron, Space Mono | @fontsource/* (latin subsets) | SIL Open Font License 1.1 |
+
+Fonts are bundled with the site, so text renders the same in the preview, the export and offline.
 
 ## Test fixtures (not shipped)
 

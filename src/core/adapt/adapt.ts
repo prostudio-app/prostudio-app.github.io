@@ -38,6 +38,16 @@ export interface AdaptOptions {
   pins?: Record<string, string>;
   /** beat times from the music engine (phase 6); without them the template's bpm is used */
   beatsMs?: number[];
+  /** the total length the user chose (ms); the edit hits it exactly. Without it the template decides. */
+  targetDurationMs?: number;
+  /** big moments in the music (ms): the cut nearest each one gets an impactful transition */
+  dropsMs?: number[];
+  /** lines for caption text slots (generated ideas, editable) */
+  captions?: string[];
+  /** lines for chapter text slots (storytelling sequence, editable); captions are used if absent */
+  chapters?: string[];
+  /** keep the user's media order through the middle of the edit (opener, hero and closer still pick the best) */
+  keepOrder?: boolean;
 }
 
 /** What the engine decided for one scene, for the storyboard and for tests. */
@@ -149,14 +159,82 @@ function expandScenes(t: TemplateDef, n: number, includeAll: boolean): Instance[
 
 const ROLE_PRIORITY: Record<SceneDef["role"], number> = { hero: 0, opener: 1, closer: 2, build: 3, burst: 4, montage: 5 };
 
+/** Which way a clip's camera is moving at its end (for swipes and speed ramps that follow it). */
+function directionOf(c: Clip): string | null {
+  const x = c.keyframes.x, y = c.keyframes.y;
+  const dx = x && x.length > 1 ? x[x.length - 1].v - x[0].v : 0, dy = y && y.length > 1 ? y[y.length - 1].v - y[0].v : 0;
+  if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return null;
+  return Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? "left" : "right") : (dy < 0 ? "up" : "down");
+}
+
+/**
+ * Mixed transitions: choose this cut's transition from the template palette. Impactful ones lead
+ * into hero moments and fast cuts, calm ones elsewhere; never the same twice in a row; every
+ * palette entry is used before any repeats; a match cut when both shots have their subject in the
+ * same place.
+ */
+function pickTransition(pal: { calm: string[]; impact: string[] }, def: SceneDef, prev: Clip, next: Clip, nextMedia: AdaptMedia, prevMedia: AdaptMedia, used: string[], seed: number, k: number): string {
+  const impact = def.role === "hero" || def.role === "burst" || def.role === "closer";
+  const pool = impact ? pal.impact : pal.calm;
+  const last = used[used.length - 1];
+  const sameSpot = Math.hypot(prev.focal.x - next.focal.x, prev.focal.y - next.focal.y) < 0.08 && prevMedia.kind === nextMedia.kind;
+  if (sameSpot && pool.includes("matchCut") && last !== "matchCut") return "matchCut";
+  const fresh = pool.filter((p) => p !== last && !used.includes(p));
+  const options = fresh.length ? fresh : pool.filter((p) => p !== last);
+  const list = options.length ? options : pool;
+  return list[Math.floor(jitter(seed, `t${k}`, def.id) * list.length) % list.length];
+}
+/** how much of the time a scene deserves compared with its template length */
+const ROLE_WEIGHT: Record<SceneDef["role"], number> = { hero: 1.6, opener: 1.35, closer: 1.3, build: 1, montage: 0.9, burst: 0.6 };
+
+/** Scene count for a chosen length: the template's natural pace, within what the length allows. */
+function sceneCountFor(t: TemplateDef, targetBeats: number, mediaCount: number): number {
+  const typical = t.scenes.reduce((a, s) => a + s.beats * (s.repeat ? (s.repeat[0] + s.repeat[1]) / 2 : 1), 0)
+    / t.scenes.reduce((a, s) => a + (s.repeat ? (s.repeat[0] + s.repeat[1]) / 2 : 1), 0);
+  const natural = Math.round(targetBeats / typical);
+  // every item gets a place whenever each can have at least ~0.6 s (the brief: "arrange all media")
+  const beatMs = 60000 / t.bpm;
+  const feasible = Math.floor(targetBeats / Math.max(1, Math.ceil(600 / beatMs)));
+  const all = Math.min(mediaCount, feasible);
+  // long edits reuse media (other moments of a clip, other crops); never more than 3 uses per item
+  return Math.max(1, all, Math.min(natural, Math.max(mediaCount, 1) * 3, Math.floor(targetBeats)));
+}
+
+/**
+ * Share `targetBeats` between the scenes by importance (role × template length), in whole beats
+ * where possible (half beats when the length is tight), so the total is exact and clips differ.
+ */
+export function allocateBeats(defs: SceneDef[], targetBeats: number): number[] {
+  const unit = targetBeats >= defs.length ? 1 : 0.5;
+  const units = Math.round(targetBeats / unit);
+  const w = defs.map((d) => d.beats * ROLE_WEIGHT[d.role]);
+  const sum = w.reduce((a, b) => a + b, 0);
+  const raw = w.map((x) => (x / sum) * units);
+  const out = raw.map((r) => Math.max(1, Math.floor(r)));
+  let left = units - out.reduce((a, b) => a + b, 0);
+  // largest remainders first; take back from the biggest scenes if the minimums overshot
+  const order = raw.map((r, i) => [r - Math.floor(r), i] as const).sort((a, b) => b[0] - a[0]).map(([, i]) => i);
+  for (let k = 0; left > 0; k = (k + 1) % order.length) { out[order[k]]++; left--; }
+  while (left < 0) { const i = out.indexOf(Math.max(...out)); if (out[i] <= 1) break; out[i]--; left++; }
+  return out.map((u) => u * unit);
+}
+
 export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOptions): AdaptResult {
   if (!media.length) throw new Error("Add at least one photo or video first.");
   const seed = opts.seed ?? 1;
   const out = opts.output;
-  const instances = expandScenes(t, media.length, !!opts.includeAll);
+  const beatMs = 60000 / t.bpm;
+  const target = opts.targetDurationMs && opts.targetDurationMs >= 3000 ? Math.round(opts.targetDurationMs) : undefined;
+  // beats available inside the chosen length (music beats when known, else the template tempo)
+  const targetBeats = target === undefined ? 0
+    : opts.beatsMs && opts.beatsMs.length > 1 ? Math.max(1, opts.beatsMs.filter((b) => b <= target - 200).length - 1 + 0)
+      : Math.max(1, Math.floor(target / beatMs));
+  const instances = target === undefined
+    ? expandScenes(t, media.length, !!opts.includeAll)
+    : expandScenes(t, opts.includeAll ? Math.max(media.length, sceneCountFor(t, targetBeats, media.length)) : sceneCountFor(t, targetBeats, media.length), true);
+  const sceneBeats = target === undefined ? instances.map((i) => i.def.beats) : allocateBeats(instances.map((i) => i.def), targetBeats);
 
   // ---- timing: scene boundaries on the beat grid
-  const beatMs = 60000 / t.bpm;
   const beatTime = (b: number): number => {
     const bs = opts.beatsMs;
     if (bs && bs.length > 1) {
@@ -169,9 +247,18 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
   };
   const bounds: number[] = [0];
   let beat = 0;
-  for (const ins of instances) { beat += ins.def.beats; bounds.push(Math.round(beatTime(beat))); }
+  for (let k = 0; k < instances.length; k++) { beat += sceneBeats[k]; bounds.push(Math.round(beatTime(beat))); }
+  // a chosen length is hit exactly: the closing scene runs to the very end
+  if (target !== undefined) bounds[bounds.length - 1] = Math.max(bounds[bounds.length - 2] + 300, target);
   const total = bounds[bounds.length - 1];
-  const halfT = instances.map((ins, k) => (k > 0 && ins.def.transitionIn ? Math.round((beatTime(ins.def.transitionIn.beats) - beatTime(0)) / 2) : 0));
+  // with a palette, every cut gets a transition: half a beat into fast scenes, ~0.75 beat otherwise
+  const transBeats = (ins: Instance) => ins.def.transitionIn?.beats ?? (t.transitionPalette ? (ins.def.beats <= 2 ? 0.5 : 0.75) : 0);
+  const halfT = instances.map((ins, k) => {
+    if (k === 0 || !transBeats(ins)) return 0;
+    const want = Math.round((beatTime(transBeats(ins)) - beatTime(0)) / 2);
+    // never longer than a third of either neighbouring scene (short scenes in short edits)
+    return Math.max(0, Math.min(want, Math.floor((bounds[k] - bounds[k - 1]) / 3), Math.floor((bounds[k + 1] - bounds[k]) / 3)));
+  });
   // each clip covers its scene plus half of each transition it takes part in
   const clipStart = (k: number) => Math.max(0, bounds[k] - halfT[k]);
   const clipEnd = (k: number) => Math.min(total, bounds[k + 1] + (k + 1 < instances.length ? halfT[k + 1] : 0));
@@ -204,15 +291,33 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
     used.set(best!.id, (used.get(best!.id) ?? 0) + 1);
   }
 
+  // the user's own order: the middle scenes take their media in list order (a story told in sequence)
+  if (opts.keepOrder) {
+    const rank = new Map(media.map((m, i) => [m.id, i]));
+    const mid = instances.map((_, k) => k).filter((k) => !["opener", "hero", "closer"].includes(instances[k].def.role) && !opts.pins?.[instances[k].instanceId]);
+    const sorted = mid.map((k) => assigned[k]!).sort((x, y) => rank.get(x.id)! - rank.get(y.id)!);
+    mid.forEach((k, i) => { assigned[k] = sorted[i]; });
+  }
+
   // ---- build the timeline
   const tl = createEmptyTimeline(out.aspect, out.fps);
   tl.output = { ...out };
   tl.template = { id: t.id, version: t.version };
+  if (target !== undefined) tl.targetDurationMs = target;
   const main = tl.tracks[0];
   const plan: ScenePlan[] = [];
   const windowsUsed = new Map<string, Set<number>>();
   const shared: EffectRef[] = [{ type: t.grade.type, params: withDefaults(t.grade.type, t.grade.params) }, ...(t.globalEffects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) }))];
   let flip = false;
+  const usedTransitions: string[] = [];
+  // cuts that land on (or within a beat of) a drop in the music
+  const dropCuts = new Set<number>();
+  for (const d of opts.dropsMs ?? []) {
+    let best = -1, bestD = Infinity;
+    for (let k = 1; k < instances.length; k++) { const dd = Math.abs(bounds[k] - d); if (dd < bestD) { bestD = dd; best = k; } }
+    // "at the drop" = the nearest cut within half a beat (the QA check uses the same rule)
+    if (best > 0 && bestD <= beatMs / 2 + 1) dropCuts.add(best);
+  }
 
   instances.forEach((ins, k) => {
     const m = assigned[k]!;
@@ -240,15 +345,26 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
     const clip: Clip = {
       id: `c${k + 1}`, assetId: m.id, startMs, durationMs, source: { inMs, speed }, fit: "cover", focal,
       keyframes: structuredClone(MOTIONS[motion] ?? {}),
-      effects: [...shared, ...(ins.def.effects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) }))],
+      effects: [...shared, ...(ins.def.effects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) })),
+        ...(m.kind === "image" ? (t.imageEffects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) })) : [])],
       sceneId: ins.instanceId,
     };
     main.clips.push(clip);
     let transitionIn: ScenePlan["transitionIn"];
-    if (k > 0 && ins.def.transitionIn && halfT[k] > 0) {
+    if (k > 0 && (ins.def.transitionIn || t.transitionPalette) && halfT[k] > 0) {
+      let type = t.transitionPalette ? pickTransition(t.transitionPalette, ins.def, main.clips[k - 1], clip, m, assigned[k - 1]!, usedTransitions, seed, k) : ins.def.transitionIn!.type;
+      // on a beat drop: the biggest transition the template has (speed ramp or flash first)
+      if (dropCuts.has(k)) {
+        const impact = t.transitionPalette?.impact ?? [];
+        type = ["velocity", "flash", "cinematicZoom", "zoomPunch"].find((x) => impact.includes(x) && x !== usedTransitions[usedTransitions.length - 1]) ?? (usedTransitions[usedTransitions.length - 1] === "flash" ? "zoomPunch" : "flash");
+      }
+      usedTransitions.push(type);
+      const params = { ...withDefaults(type, type === ins.def.transitionIn?.type ? ins.def.transitionIn.params : {}) };
+      // swipes and speed ramps follow the outgoing shot's camera move
+      if ("direction" in params) params.direction = directionOf(main.clips[k - 1]) ?? params.direction;
       const x: Transition = {
-        id: `x${k}`, trackId: main.id, fromClipId: `c${k}`, toClipId: clip.id, type: ins.def.transitionIn.type,
-        durationMs: halfT[k] * 2, params: withDefaults(ins.def.transitionIn.type, ins.def.transitionIn.params),
+        id: `x${k}`, trackId: main.id, fromClipId: `c${k}`, toClipId: clip.id, type,
+        durationMs: halfT[k] * 2, params,
       };
       tl.transitions.push(x);
       transitionIn = { type: x.type, durationMs: x.durationMs };
@@ -259,20 +375,38 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
     });
   });
 
-  // ---- text: title over the opener, outro over the closer
+  // ---- text: title over the opener, outro over the closer, captions/chapters over marked scenes
   const texts: Clip[] = [];
+  const idx = { caption: 0, chapter: 0 };
+  const captions = (opts.captions ?? []).filter((c) => c.trim());
+  const chapters = (opts.chapters ?? []).filter((c) => c.trim());
   instances.forEach((ins, k) => {
-    if (!ins.def.text) return;
-    const content = ins.def.text.slot === "title" ? opts.title : ins.def.text.slot === "outro" ? opts.outro : undefined;
+    const td = ins.def.text;
+    if (!td) return;
+    const content = td.slot === "title" ? opts.title : td.slot === "outro" ? opts.outro
+      : td.slot === "chapter" && chapters.length ? chapters[idx.chapter++ % chapters.length]
+        : (td.slot === "caption" || td.slot === "chapter") && captions.length ? captions[idx.caption++ % captions.length] : undefined;
     if (!content?.trim()) return;
-    const s = bounds[k] + Math.round(beatMs * 0.5), e = bounds[k + 1] - Math.round(beatMs * 0.25);
+    // text enters on the beat after the cut and leaves a little before the next one
+    const s = bounds[k] + Math.round(beatMs * (td.slot === "title" ? 0.5 : 0.25)), e = bounds[k + 1] - Math.round(beatMs * 0.25);
     if (e - s < 400) return;
     texts.push({
       id: `t${texts.length + 1}`, startMs: s, durationMs: e - s, source: { inMs: 0, speed: 1 }, fit: "contain", focal: { x: 0.5, y: 0.5 },
-      keyframes: {}, effects: [], text: { content: content.trim(), style: ins.def.text.style, animation: ins.def.text.animation }, sceneId: ins.instanceId,
+      keyframes: {}, effects: [], sceneId: ins.instanceId,
+      text: { content: content.trim(), style: td.style, animation: td.animation, ...(td.layout ? { layout: td.layout } : {}), ...(td.sub ? { sub: td.sub } : {}) },
     });
   });
   if (texts.length) tl.tracks.push({ id: "text", kind: "text", clips: texts });
+
+  // ---- generated overlays (particles, bokeh, flares…) over marked scenes
+  const fx: Clip[] = [];
+  instances.forEach((ins, k) => {
+    const ov = ins.def.overlay;
+    if (!ov) return;
+    fx.push({ id: `g${fx.length + 1}`, startMs: bounds[k], durationMs: bounds[k + 1] - bounds[k], source: { inMs: 0, speed: 1 }, fit: "cover", focal: { x: 0.5, y: 0.5 }, keyframes: {}, effects: [], sceneId: ins.instanceId,
+      generator: { type: ov.type, params: { amount: ov.amount ?? 0.6 } } });
+  });
+  if (fx.length) tl.tracks.push({ id: "fx", kind: "overlay", clips: fx });
 
   return { timeline: tl, plan, durationMs: total };
 }

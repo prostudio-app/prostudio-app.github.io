@@ -8,8 +8,11 @@ import { formatDuration } from "../../core/util/format";
 import { timelineDurationMs } from "../../core/schema/timeline";
 import { store } from "../store";
 import { href, navigate } from "../router";
-import { BlobImage, Button, Card, TopBar } from "../components/ui";
-import { assetBlobFor, generateEdit, musicStyle, songSamples, soundSources } from "../edit";
+import { BlobImage, Button, Card, DurationPicker, TopBar } from "../components/ui";
+import { assetBlobFor, generateEdit, musicStyle, songSamples, soundSources, textFor, usableMedia } from "../edit";
+import { suggest } from "../../core/ai/assistant";
+import { summarize, textIdeas } from "../../core/ai/text";
+import { STYLES as TEXT_STYLES } from "../../core/render/text";
 import { SoundtrackPlayer, mixSoundtrack } from "../../core/audio/mix";
 import { STYLES, type MusicStyle } from "../../core/audio/generate";
 import { exportTimeline, type ExportQuality, type ExportResult } from "../../core/export/exportTimeline";
@@ -103,7 +106,7 @@ export function EditScreen({ id }: { id: string }) {
   const template = templateById(edit.templateId)!;
   // changes that ask for a different edit release the frozen scenes; text and replacements keep them
   const update = (patch: Partial<EditSettings>) => {
-    const reshuffle = "seed" in patch || "templateId" in patch || "includeAll" in patch || "music" in patch;
+    const reshuffle = "seed" in patch || "templateId" in patch || "includeAll" in patch || "music" in patch || "durationMs" in patch || "keepOrder" in patch;
     const base = editRef.current ?? edit;
     const next: EditSettings = { ...base, ...(reshuffle ? { locked: undefined } : {}), ...patch, manual: false };
     editRef.current = next;
@@ -124,6 +127,8 @@ export function EditScreen({ id }: { id: string }) {
       if (!s) throw new Error("this phone can't decode the song");
       const { detectBeats } = await import("../../core/audio/beats");
       const r = detectBeats(s.samples, s.sampleRate);
+      const { detectDrops } = await import("../../core/audio/beats");
+      const dropsMs = detectDrops(s.samples, s.sampleRate, r.beatsMs);
       if (!mounted.current) return; // the user left: don't touch the project behind their back
       // re-read: the project may have changed while the beats were being found
       const fresh = await store.getProject(id);
@@ -131,7 +136,7 @@ export function EditScreen({ id }: { id: string }) {
       const m = await store.listMedia(id);
       setMedia(m);
       const base = editRef.current ?? fresh.edit;
-      const next: EditSettings = { ...base, music: { kind: "upload", mediaId: item.id, bpm: r.bpm, beatsMs: r.beatsMs }, locked: undefined, manual: false };
+      const next: EditSettings = { ...base, music: { kind: "upload", mediaId: item.id, bpm: r.bpm, beatsMs: r.beatsMs, dropsMs }, locked: undefined, manual: false };
       editRef.current = next;
       await run(fresh, m, next);
     } catch (e) {
@@ -205,6 +210,26 @@ export function EditScreen({ id }: { id: string }) {
           </div>
         </Card>
 
+        <Card data-testid="length-card">
+          <div className="mb-2 flex items-baseline justify-between">
+            <h2 className="font-semibold">Total length</h2>
+            <span className="text-xs text-muted" data-testid="edit-length">{(timelineDurationMs(project.timeline) / 1000).toFixed(1)} s</span>
+          </div>
+          <DurationPicker value={edit.durationMs} onChange={(ms) => update({ durationMs: ms })} />
+          <label className="mt-3 flex items-center justify-between gap-3 text-sm">
+            <span>Keep my order <span className="block text-xs text-muted">The middle of the video follows your media list</span></span>
+            <input type="checkbox" checked={!!edit.keepOrder} disabled={!!songBusy} onChange={(e) => update({ keepOrder: e.target.checked })} className="h-5 w-5 accent-accent" data-testid="keep-order" />
+          </label>
+        </Card>
+
+        <AssistantCard project={project} media={media} busy={busy || !!songBusy}
+          onIdea={(patch) => update(patch)}
+          onApply={async (tl) => {
+            const p = { ...project, timeline: tl, edit: { ...edit, manual: true } };
+            setProject(p);
+            await store.saveProject(p).catch((x) => setError((x as Error).message));
+          }} />
+
         <Card>
           <div className="mb-2 flex items-baseline justify-between">
             <h2 className="font-semibold">Music</h2>
@@ -225,7 +250,19 @@ export function EditScreen({ id }: { id: string }) {
             </button>
             <input ref={songInput} type="file" accept="audio/*" className="hidden" id="song-input" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) addSong(f); }} />
           </div>
-          <p className="mt-2 text-xs text-muted">Built-in music is composed by the app, so it's free to use anywhere. With your own song, the cuts follow its beats.</p>
+          {edit.music?.kind === "upload" && (() => {
+            const m = edit.music;
+            return (
+              <div className="mt-3 rounded-2xl border border-line bg-panel2 p-3 text-sm" data-testid="beat-adjust">
+                <div className="flex items-baseline justify-between"><span>Beat timing</span><span className="text-xs text-muted">{(m.offsetMs ?? 0) > 0 ? "+" : ""}{m.offsetMs ?? 0} ms · {m.dropsMs?.length ?? 0} drops found</span></div>
+                <input type="range" min={-300} max={300} step={20} defaultValue={m.offsetMs ?? 0} aria-label="Beat timing offset" data-testid="beat-offset"
+                  onPointerUp={(e) => update({ music: { ...m, offsetMs: Number((e.target as HTMLInputElement).value) } })}
+                  onKeyUp={(e) => update({ music: { ...m, offsetMs: Number((e.target as HTMLInputElement).value) } })} className="mt-2 w-full accent-accent" />
+                <p className="mt-1 text-xs text-muted">If cuts land a little before or after the beat, slide to line them up.</p>
+              </div>
+            );
+          })()}
+          <p className="mt-2 text-xs text-muted">Built-in music is composed by the app, so it's free to use anywhere. With your own song, the cuts follow its beats and the biggest transitions land on its drops.</p>
         </Card>
 
         <section>
@@ -279,10 +316,10 @@ export function EditScreen({ id }: { id: string }) {
         <Card className="scroll-mt-20">
           <h2 className="mb-3 font-semibold" id="export">Export</h2>
           <div className="space-y-2 text-sm">
-            {([["Quality", ["720p", "1080p", "4K"], quality, setQuality], ["Frame rate", [24, 30, 60], fps, setFps], ["Format", ["avc", "hevc"], codec, setCodec]] as const).map(([label, opts, val, set]) => (
+            {([["Quality", ["720p", "1080p", "2K", "4K"], quality, setQuality], ["Frame rate", [24, 30, 60], fps, setFps], ["Format", ["avc", "hevc"], codec, setCodec]] as const).map(([label, opts, val, set]) => (
               <div key={label} className="flex items-center gap-2">
                 <span className="w-24 text-muted">{label}</span>
-                <div className="grid flex-1 grid-cols-3 gap-1.5">
+                <div className="grid flex-1 grid-cols-4 gap-1.5">
                   {opts.map((o) => (
                     <button key={String(o)} onClick={() => (set as (v: typeof o) => void)(o)} data-testid={`opt-${o}`}
                       className={`rounded-xl border py-2 font-semibold ${val === o ? "border-accent bg-accent/15" : "border-line bg-panel2"}`}>{o === "avc" ? "H.264" : o === "hevc" ? "HEVC" : typeof o === "number" ? `${o} fps` : o}</button>
@@ -316,5 +353,59 @@ export function EditScreen({ id }: { id: string }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * AI assistant: suggestions that change the edit (applied like a hand edit, so they can be undone in
+ * the advanced editor) and text ideas (titles, captions, chapters, promo lines, a typography pick)
+ * built from what the analysis found. Everything stays editable.
+ */
+function AssistantCard({ project, media, busy, onApply, onIdea }: {
+  project: Project; media: MediaItem[]; busy: boolean; onApply: (tl: Project["timeline"]) => void; onIdea: (patch: Partial<EditSettings>) => void;
+}) {
+  const edit = project.edit!;
+  const template = templateById(edit.templateId)!;
+  const [seed, setSeed] = useState(edit.seed);
+  const byId = useMemo(() => new Map(media.map((m) => [m.id, m])), [media]);
+  const tips = useMemo(() => suggest(project.timeline, (id) => byId.get(id)?.analysis), [project.timeline, byId]);
+  const ideas = useMemo(() => textIdeas(summarize(usableMedia(media).map((m) => m.analysis)), template.categories[0], seed), [media, template, seed]);
+  const lines = textFor(template, media, edit);
+  return (
+    <Card data-testid="assistant">
+      <div className="mb-2 flex items-baseline justify-between">
+        <h2 className="font-semibold"><span className="grad-text">✦</span> AI assistant</h2>
+        <button type="button" className="text-xs text-accent2" onClick={() => setSeed(seed + 1)} data-testid="new-ideas">New ideas ↻</button>
+      </div>
+      {tips.length > 0 && (
+        <ul className="mb-3 space-y-2" data-testid="suggestions">
+          {tips.map((s) => (
+            <li key={s.id} className="flex items-center gap-3 rounded-2xl border border-line bg-panel2 p-3">
+              <div className="min-w-0 flex-1"><div className="text-sm font-semibold">{s.title}</div><div className="text-xs text-muted">{s.why}</div></div>
+              <Button className="min-h-9 shrink-0 px-3 text-xs" disabled={busy} onClick={() => onApply(s.apply(project.timeline))}>Apply</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-xs font-semibold uppercase tracking-wider text-muted">Title ideas</p>
+      <div className="mt-1 flex flex-wrap gap-2" data-testid="title-ideas">
+        {ideas.titles.map((t) => <button key={t} type="button" className="chip" disabled={busy} onClick={() => onIdea({ title: t })}>{t}</button>)}
+      </div>
+      <p className="mt-3 text-xs text-muted">Suggested type style: <b className="text-fg">{TEXT_STYLES[ideas.style]?.font ?? ideas.style}</b> ({ideas.style}) · Promo line: “{ideas.promo[0]}”</p>
+      <label className="mt-3 block text-xs text-muted">Captions (one per line)
+        <textarea key={`c${seed}${lines.captions.join()}`} defaultValue={lines.captions.join("\n")} rows={3} data-testid="captions-input"
+          onBlur={(e) => { const v = e.target.value.split("\n").map((x) => x.trim()).filter(Boolean); if (v.join() !== lines.captions.join()) onIdea({ captions: v }); }}
+          className="mt-1 w-full rounded-xl border border-line bg-panel2 px-3 py-2 text-sm text-fg outline-none focus:border-accent" />
+      </label>
+      <label className="mt-2 block text-xs text-muted">Story chapters (one per line)
+        <textarea key={`s${seed}${lines.chapters.join()}`} defaultValue={lines.chapters.join("\n")} rows={3} data-testid="chapters-input"
+          onBlur={(e) => { const v = e.target.value.split("\n").map((x) => x.trim()).filter(Boolean); if (v.join() !== lines.chapters.join()) onIdea({ chapters: v }); }}
+          className="mt-1 w-full rounded-xl border border-line bg-panel2 px-3 py-2 text-sm text-fg outline-none focus:border-accent" />
+      </label>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <Button className="min-h-9 text-xs" disabled={busy} onClick={() => onIdea({ captions: ideas.captions })}>Use new captions</Button>
+        <Button className="min-h-9 text-xs" disabled={busy} onClick={() => onIdea({ captions: ideas.promo })}>Use promo lines</Button>
+      </div>
+    </Card>
   );
 }

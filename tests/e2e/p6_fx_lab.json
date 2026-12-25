@@ -1,0 +1,24 @@
+{
+ "url": "http://127.0.0.1:8766/#/lab",
+ "load": 4000,
+ "steps": [
+  {
+   "eval": "(async()=>{ const t0=Date.now(); while(Date.now()-t0<180000){ const l=document.querySelector('[data-testid=lab]'); if(l && l.dataset.done==='1') return 'done'; await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "lab",
+   "expect": "done"
+  },
+  {
+   "eval": "(()=>{ const l=document.querySelector('[data-testid=lab]'); const r=JSON.parse(l.dataset.results); const by=g=>r.filter(x=>x.group===g); const weak=r.filter(x=>x.diff<=1.5).map(x=>x.group+':'+x.name+'='+x.diff); return 'gl errors ' + l.dataset.glErrors + ' | transitions ' + by('Transitions').length + ', effects ' + by('Effects').length + ', text ' + by('Text').length + ', styles ' + by('Text styles').length + ' | not visible: ' + (weak.length ? weak.join(' ') : 'none'); })()",
+   "log": "lab results",
+   "expect": "^gl errors 0 \\| transitions 20, effects \\d+, text \\d+, styles \\d+ \\| not visible: none$"
+  },
+  {
+   "eval": "window.scrollTo(0,0); 'ok'"
+  },
+  {
+   "wait": 500,
+   "shot": "lab_top",
+   "full": true
+  }
+ ]
+}

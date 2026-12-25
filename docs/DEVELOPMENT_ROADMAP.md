@@ -19,10 +19,25 @@ what can only be checked on a phone (headless Chrome has no real GPU, AAC encode
 | 11 | Offline (service worker), on-demand loading, music composed only as long as needed | done | build output + e2e |
 | 12 | Android and iOS projects (Capacitor 8) on the same code | projects generated; builds need the Android SDK / a Mac (docs/MOBILE.md) | — |
 
+### v2 (Advanced AI Video Editor brief) — branch feat/v2-pro-engine
+
+| Step | Scope | Status | Tests |
+|---|---|---|---|
+| v2-0 | Speed: hardware preview playback, background analysis, adaptive preview | done (PR #5) | e2e all, phone-throttled profile |
+| v2-1..3 | Audit, research, timeline schema v2 (+ migration) | done | unit (schema) |
+| v2-4 | Total length 15–120 s / custom, importance-weighted beats | done | unit (31 duration tests) |
+| v2-5 | 20 transitions, mixed palettes, 21 effects, subject cut-out 2.5D depth, overlays | done | e2e p6_fx_lab (every item visibly renders) |
+| v2-6 | Text: 37 animations, 17 styles, 6 layouts, 8 fonts, full styling | done | e2e p6_fx_lab |
+| v2-7 | AI: beat drops, text ideas, assistant suggestions, beat offset | done (rule-based) | unit (ai, beats, adapt) |
+| v2-8 | Futuristic UI, dashboard, explorer (13 categories), multitrack workspace, 2K | done | e2e p1, p3, p7 |
+| v2-9 | 13 flagship templates + export-based quality validation | checks automated; user approval of each exported video pending | e2e p10_quality |
+
 ## Known limits
 
 - Analysis and export run on the main thread (with yielding); moving them to workers would
   keep the UI smoother on slow phones.
-- Template gallery previews are drawn with CSS from the user's photos; the real engine render
-  plays as soon as a template is chosen.
+- Template card previews are drawn with CSS from the user's photos; "Preview" opens the real engine
+  render full screen (v2).
+- Animated subtitles from speech are not built: they need on-device speech-to-text (a large model).
+- AI text is rule-based (from the analysis and the template), not a language model.
 - In headless Chrome there is no AAC encoder, so test exports are silent there; phones encode AAC.

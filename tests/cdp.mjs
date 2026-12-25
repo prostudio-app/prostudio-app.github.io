@@ -69,6 +69,13 @@ try {
     if (st.eval) {
       const r = await send("Runtime.evaluate", { expression: st.eval, awaitPromise: true, returnByValue: true });
       const v = r.result?.result?.value ?? r.result?.exceptionDetails?.exception?.description;
+      if (st.saveTo && typeof v === "string") {
+        // the eval returned a file as base64: save it instead of printing it
+        const f = st.saveTo.replace("${SHOTS}", shots);
+        fs.writeFileSync(f, Buffer.from(v, "base64"));
+        console.log((st.log || "saved") + ": " + f + " (" + Math.round(fs.statSync(f).size / 1024) + " KB)");
+        continue;
+      }
       console.log((st.log || "eval") + ":", typeof v === "string" ? v : JSON.stringify(v));
       if (st.expect && !(typeof v === "string" && new RegExp(st.expect).test(v))) {
         failed = true;

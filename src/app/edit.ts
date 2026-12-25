@@ -1,11 +1,12 @@
+import { summarize, textIdeas } from "../core/ai/text";
 import type { EditSettings, MediaItem, Project } from "../core/storage/projects";
 import type { AdaptMedia, AdaptResult } from "../core/adapt/adapt";
 import { adaptTemplate } from "../core/adapt/adapt";
 import { templateById } from "../core/templates/library";
 import { beatGrid } from "../core/audio/beats";
-import { generateMusic, styleFor, type MusicStyle } from "../core/audio/generate";
+import { generateMusic, styleFor, type MusicStyle, generatedDrops } from "../core/audio/generate";
 import type { SoundSources } from "../core/audio/mix";
-import type { AssetBlob } from "../core/render/media-source";
+import type { AssetBlob, SubjectMaskData } from "../core/render/media-source";
 import type { TemplateDef } from "../core/templates/schema";
 import { store } from "./store";
 
@@ -23,14 +24,26 @@ export const musicStyle = (t: TemplateDef, edit: EditSettings): MusicStyle | nul
   return m.kind === "auto" ? styleFor(t.categories) : m.kind === "generated" ? m.style : null;
 };
 
+/** Caption and chapter lines: the user's own, or ideas generated from the media and the template. */
+export function textFor(t: TemplateDef, media: MediaItem[], edit: EditSettings): { captions: string[]; chapters: string[] } {
+  const ideas = textIdeas(summarize(usableMedia(media).map((m) => m.analysis)), t.categories[0], edit.seed);
+  return { captions: edit.captions?.length ? edit.captions : ideas.captions, chapters: edit.chapters?.length ? edit.chapters : ideas.story };
+}
+
 export async function generateEdit(project: Project, media: MediaItem[], edit: EditSettings): Promise<{ project: Project; result: AdaptResult }> {
   const t = templateById(edit.templateId);
   if (!t) throw new Error(`Unknown template ${edit.templateId}`);
   const music = edit.music ?? { kind: "auto" };
   const song = music.kind === "upload" ? media.find((m) => m.id === music.mediaId) : undefined;
-  const beatsMs = music.kind === "upload" && song && music.beatsMs.length > 8 ? music.beatsMs : undefined;
+  // your own song: its detected beats and drops, nudged by the manual offset
+  const off = music.kind === "upload" ? music.offsetMs ?? 0 : 0;
+  const beatsMs = music.kind === "upload" && song && music.beatsMs.length > 8 ? music.beatsMs.map((b) => b + off).filter((b) => b >= 0) : undefined;
+  const style0 = musicStyle(t, edit);
+  // built-in music: its drops are known exactly from the generator (drums in, section starts)
+  const dropsMs = music.kind === "upload" ? (music.dropsMs ?? []).map((d) => d + off) : style0 ? generatedDrops(style0, t.bpm, 10 * 60_000) : [];
   const result = adaptTemplate(t, usableMedia(media), {
     output: project.timeline.output, seed: edit.seed, pins: { ...edit.locked, ...edit.pins }, includeAll: edit.includeAll, title: edit.title, outro: edit.outro, beatsMs,
+    targetDurationMs: edit.durationMs ?? undefined, dropsMs, ...textFor(t, media, edit), keepOrder: edit.keepOrder,
   });
   const tl = result.timeline;
   const style = musicStyle(t, edit);
@@ -38,10 +51,10 @@ export async function generateEdit(project: Project, media: MediaItem[], edit: E
     // generated music: its beats are exactly the template's beat grid the edit was cut to
     const id = `gen-${style}-${t.bpm}-${edit.seed}`;
     tl.assets[id] = { id, kind: "audio", name: `Built-in · ${style}`, width: 0, height: 0, durationMs: result.durationMs + 2000, hasAudio: true };
-    tl.music = { assetId: id, inMs: 0, gainDb: -1, beatsMs: beatGrid(t.bpm, result.durationMs) };
+    tl.music = { assetId: id, inMs: 0, gainDb: -1, beatsMs: beatGrid(t.bpm, result.durationMs), dropsMs: dropsMs.filter((d) => d <= result.durationMs) };
   } else if (music.kind === "upload" && song) {
     tl.assets[song.id] = { id: song.id, kind: "audio", name: song.name, width: 0, height: 0, durationMs: song.durationMs, hasAudio: true };
-    tl.music = { assetId: song.id, inMs: 0, gainDb: -1, beatsMs: music.beatsMs.filter((b) => b <= result.durationMs) };
+    tl.music = { assetId: song.id, inMs: 0, gainDb: -1, beatsMs: (beatsMs ?? []).filter((b) => b <= result.durationMs), dropsMs: dropsMs.filter((d) => d <= result.durationMs), beatOffsetMs: off };
   }
   const next: Project = { ...project, timeline: result.timeline, edit };
   await store.saveProject(next);
@@ -54,13 +67,22 @@ export const getMediaBlob = (mediaId: string): Promise<Blob | null> => {
   if (!blobCache.has(mediaId)) blobCache.set(mediaId, store.getFile(mediaId));
   return blobCache.get(mediaId)!;
 };
+/** A photo's stored subject cut-out, decoded once (base64 → bytes). */
+const masks = new Map<string, SubjectMaskData | null>();
+function maskOf(m: MediaItem): SubjectMaskData | null {
+  const sm = m.analysis?.subjectMask;
+  const key = `${m.id}|${sm ? sm.data.length : 0}`; // re-decode once analysis adds a mask
+  if (!masks.has(key)) masks.set(key, sm ? { w: sm.w, h: sm.h, data: Uint8Array.from(atob(sm.data), (ch) => ch.charCodeAt(0)) } : null);
+  return masks.get(key)!;
+}
+
 /** The compositor's view of a project's media: kind + file for an asset id. */
 export const assetBlobFor = (media: MediaItem[]) => {
   const byId = new Map(media.map((m) => [m.id, m]));
   return async (assetId: string): Promise<AssetBlob | null> => {
     const m = byId.get(assetId);
     const blob = m ? await getMediaBlob(assetId) : null;
-    return m && blob ? { kind: m.kind === "video" ? "video" : "image", blob } : null;
+    return m && blob ? { kind: m.kind === "video" ? "video" : "image", blob, mask: maskOf(m) } : null;
   };
 };
 

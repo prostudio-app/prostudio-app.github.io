@@ -32,19 +32,43 @@ export async function mixSoundtrack(tl: Timeline, src: SoundSources, sampleRate 
       s.start(0, tl.music.inMs / 1000, durS + 0.1);
       used = true;
     }
-  } else {
+  }
+  // audio tracks (voice-overs, sound effects, extra music) with their own volume and fades
+  for (const tr of tl.tracks) {
+    if (tr.kind !== "audio") continue;
+    for (const c of tr.clips) {
+      if (!c.assetId) continue;
+      const buf = await src.music(c.assetId, c.durationMs);
+      if (!buf) continue;
+      const node = ctx.createBufferSource(), g = ctx.createGain();
+      node.buffer = buf;
+      const t0 = c.startMs / 1000, d = c.durationMs / 1000, v = c.volume ?? 1;
+      const fi = (c.fadeInMs ?? 0) / 1000, fo = (c.fadeOutMs ?? 0) / 1000;
+      g.gain.setValueAtTime(fi > 0 ? 0 : v, t0);
+      if (fi > 0) g.gain.linearRampToValueAtTime(v, t0 + fi);
+      g.gain.setValueAtTime(v, Math.max(t0 + fi, t0 + d - fo));
+      g.gain.linearRampToValueAtTime(fo > 0 ? 0 : v, t0 + d);
+      node.connect(g).connect(ctx.destination);
+      node.start(t0, c.source.inMs / 1000, d);
+      used = true;
+    }
+  }
+  if (!tl.music || tl.tracks.some((t) => t.kind === "video" && t.clips.some((c) => (c.volume ?? 0) > 0))) {
     const main = tl.tracks.find((t) => t.kind === "video");
     for (const c of main?.clips ?? []) {
+      // with music, a clip's own sound plays only if the user turned its volume up
+      if (tl.music && !(c.volume && c.volume > 0)) continue;
       if (!c.assetId || tl.assets[c.assetId]?.kind !== "video" || !tl.assets[c.assetId].hasAudio) continue;
       if (typeof c.source.speed !== "number" || Math.abs(c.source.speed - 1) > 0.01) continue; // slow-motion parts stay silent
       const buf = await src.clipSound(c.assetId);
       if (!buf) continue;
       const s = ctx.createBufferSource(), g = ctx.createGain();
       s.buffer = buf;
-      const t = c.startMs / 1000, d = c.durationMs / 1000;
+      const t = c.startMs / 1000, d = c.durationMs / 1000, v = 0.9 * (c.volume ?? 1);
+      const fi = Math.max(0.06, (c.fadeInMs ?? 0) / 1000), fo = Math.max(0.08, (c.fadeOutMs ?? 0) / 1000);
       g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(0.9, t + 0.06);
-      g.gain.setValueAtTime(0.9, Math.max(t + 0.07, t + d - 0.08));
+      g.gain.linearRampToValueAtTime(v, t + fi);
+      g.gain.setValueAtTime(v, Math.max(t + fi + 0.01, t + d - fo));
       g.gain.linearRampToValueAtTime(0, t + d);
       s.connect(g).connect(ctx.destination);
       s.start(t, c.source.inMs / 1000, d);

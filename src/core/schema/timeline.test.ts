@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createEmptyTimeline, timelineDurationMs, validateTimeline, type Timeline } from "./timeline";
+import { createEmptyTimeline, migrateTimeline, timelineDurationMs, validateTimeline, type Timeline } from "./timeline";
 
 const withClips = (): Timeline => {
   const tl = createEmptyTimeline("9:16", 30);
@@ -43,8 +43,20 @@ describe("timeline schema v1", () => {
 
   it("rejects other schemas and future versions", () => {
     expect(validateTimeline(null)).toEqual(["timeline is not an object"]);
-    const tl = { ...createEmptyTimeline(), version: 2 };
-    expect(validateTimeline(tl)[0]).toContain("unsupported version 2");
+    const tl = { ...createEmptyTimeline(), version: 3 };
+    expect(validateTimeline(tl)[0]).toContain("unsupported version 3");
+  });
+
+  it("migrates a v1 timeline to v2 and accepts the new optional fields", () => {
+    const v1 = { ...withClips(), version: 1 } as unknown as Timeline;
+    const v2 = migrateTimeline(v1);
+    expect(v2.version).toBe(2);
+    expect(validateTimeline(v2)).toEqual([]);
+    v2.tracks.push({ id: "fx", kind: "overlay", clips: [{ id: "o1", startMs: 0, durationMs: 1000, source: { inMs: 0, speed: 1 }, fit: "contain", focal: { x: 0.5, y: 0.5 }, keyframes: {}, effects: [], generator: { type: "particles", params: {} } }] });
+    v2.tracks[0].clips[0].volume = 0.5;
+    expect(validateTimeline(v2)).toEqual([]);
+    v2.tracks[0].clips[0].volume = 3;
+    expect(validateTimeline(v2).some((e) => e.includes("volume"))).toBe(true);
   });
 
   it("rejects duplicate clip ids", () => {

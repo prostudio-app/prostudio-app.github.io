@@ -4,6 +4,10 @@
  * web renderer (phase 5) and future mobile renderers implement the same list.
  */
 
+import { ANIMATION_NAMES } from "../render/text";
+
+const TEXT_LABELS: Record<string, string> = { textRiseBlur: "Rise with blur", textTypewriter: "Typewriter", textTrackIn: "Letter-spacing track in", textPop: "Pop", textSlideMask: "Slide out of a mask" };
+
 export type ParamSpec = { min: number; max: number; default: number } | { options: string[]; default: string };
 
 export interface EffectSpec {
@@ -32,6 +36,11 @@ export const EFFECTS: Record<string, EffectSpec> = Object.fromEntries(([
   { name: "circleReveal", kind: "transition", label: "Circle reveal", params: { softness: { min: 0, max: 1, default: 0.1 } } },
   { name: "slide", kind: "transition", label: "Slide / push", params: { direction: dir } },
   { name: "dipToBlack", kind: "transition", label: "Dip to black", params: {} },
+  { name: "cinematicZoom", kind: "transition", label: "Cinematic zoom-through", params: { amount: { min: 0, max: 1, default: 0.8 } } },
+  { name: "swipe", kind: "transition", label: "Swipe", params: { direction: dir, amount: { min: 0, max: 1, default: 0.7 } } },
+  { name: "matchCut", kind: "transition", label: "Match cut", params: { amount: { min: 0, max: 1, default: 0.6 } } },
+  { name: "splitReveal", kind: "transition", label: "Split-screen reveal", params: { panes: { min: 2, max: 5, default: 3 } } },
+  { name: "velocity", kind: "transition", label: "Speed-ramp (velocity)", params: { direction: dir, amount: { min: 0, max: 1, default: 0.9 } } },
   // clip effects
   { name: "motionBlur", kind: "effect", label: "Motion blur", params: { amount: { min: 0, max: 1, default: 0.5 } } },
   { name: "directionalBlur", kind: "effect", label: "Directional blur", params: { angle: { min: 0, max: 180, default: 0 }, amount: { min: 0, max: 1, default: 0.4 } } },
@@ -42,17 +51,24 @@ export const EFFECTS: Record<string, EffectSpec> = Object.fromEntries(([
   { name: "lightLeakOverlay", kind: "effect", label: "Light leak overlay", params: { hue: { min: 0, max: 360, default: 30 }, amount: { min: 0, max: 1, default: 0.35 } } },
   { name: "splitScreen", kind: "effect", label: "Split screen", params: { panes: { min: 2, max: 3, default: 2 } } },
   { name: "parallax", kind: "effect", label: "Parallax layers", params: { depth: { min: 0, max: 1, default: 0.5 } } },
+  { name: "parallax3d", kind: "effect", label: "2.5D depth parallax", params: { depth: { min: 0, max: 1, default: 0.6 } } },
+  { name: "bgBlur", kind: "effect", label: "Background blur", params: { amount: { min: 0, max: 1, default: 0.6 } } },
+  { name: "depthFog", kind: "effect", label: "Depth (background fades)", params: { amount: { min: 0, max: 1, default: 0.5 } } },
+  { name: "subjectShadow", kind: "effect", label: "Dynamic shadow", params: { amount: { min: 0, max: 1, default: 0.6 } } },
+  { name: "glow", kind: "effect", label: "Cinematic glow", params: { amount: { min: 0, max: 1, default: 0.5 } } },
+  { name: "lensFlare", kind: "effect", label: "Lens flare", params: { amount: { min: 0, max: 1, default: 0.6 }, hue: { min: 0, max: 360, default: 35 } } },
+  { name: "particles", kind: "effect", label: "Particles", params: { amount: { min: 0, max: 1, default: 0.5 }, hue: { min: 0, max: 360, default: 45 } } },
+  { name: "bokeh", kind: "effect", label: "Bokeh lights", params: { amount: { min: 0, max: 1, default: 0.5 }, hue: { min: 0, max: 360, default: 30 } } },
+  { name: "dust", kind: "effect", label: "Film dust & scratches", params: { amount: { min: 0, max: 1, default: 0.5 } } },
+  { name: "vintage", kind: "effect", label: "Vintage film", params: { amount: { min: 0, max: 1, default: 0.7 } } },
+  { name: "freeze", kind: "effect", label: "Freeze frame", params: { at: { min: 0.1, max: 0.9, default: 0.55 } } },
   // colour grades
   { name: "grade", kind: "grade", label: "Colour grade", params: {
     look: { options: ["natural", "tealOrange", "warmFilm", "vivid", "crisp", "moody", "pastel", "mono"], default: "natural" },
     amount: { min: 0, max: 1, default: 1 },
   } },
   // text animations
-  { name: "textRiseBlur", kind: "text", label: "Rise with blur", params: {} },
-  { name: "textTypewriter", kind: "text", label: "Typewriter", params: {} },
-  { name: "textTrackIn", kind: "text", label: "Letter-spacing track in", params: {} },
-  { name: "textPop", kind: "text", label: "Pop", params: {} },
-  { name: "textSlideMask", kind: "text", label: "Slide out of a mask", params: {} },
+  ...ANIMATION_NAMES.map((name) => ({ name, kind: "text" as const, label: TEXT_LABELS[name] ?? name.replace(/^text/, "").replace(/([A-Z])/g, " $1").trim().replace(/^./, (c) => c.toUpperCase()), params: {} })),
 ] as EffectSpec[]).map((e) => [e.name, e]));
 
 /** Fill in defaults and check names/values. Returns the problems found (empty = valid). */

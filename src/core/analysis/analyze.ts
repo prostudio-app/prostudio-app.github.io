@@ -5,7 +5,7 @@
  */
 import { ALL_FORMATS, AudioSampleSink, BlobSource, CanvasSink, Input } from "mediabunny";
 import { bestMoments, colorfulness, focalPoint, frameDiff, frameQuality, histDistance, histogram, meanStd, sceneChanges, sharpness, toGray, type Moment } from "./stats";
-import { detect, visionBackend, type Box } from "./vision";
+import { detect, segmentSubject, visionBackend, type Box } from "./vision";
 
 import { ANALYSIS_VERSION } from "./version";
 export { ANALYSIS_VERSION };
@@ -37,6 +37,8 @@ export interface MediaAnalysis {
   audio?: { windowMs: number; loudnessDb: number[]; peakDb: number; silent: boolean };
   /** which detector engine ran (GPU/CPU), or "unavailable" if vision failed to load */
   vision: string;
+  /** photos: soft subject cut-out (base64 of w×h bytes), for 2.5D parallax, background blur, shadows */
+  subjectMask?: { w: number; h: number; data: string; coverage: number };
 }
 
 const ANIMALS = new Set(["bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe"]);
@@ -110,7 +112,17 @@ async function analyzeImage(blob: Blob): Promise<MediaAnalysis> {
     vc.getContext("2d")!.drawImage(bmp, 0, 0, vw, vh);
     const v = await runVision([vc]);
     const subjects = v.subjects.map(({ label, score }) => ({ label, score }));
+    let subjectMask: MediaAnalysis["subjectMask"];
+    try {
+      const m = await segmentSubject(vc);
+      if (m) {
+        let bin = "";
+        for (let i = 0; i < m.data.length; i++) bin += String.fromCharCode(m.data[i]);
+        subjectMask = { w: m.w, h: m.h, data: btoa(bin), coverage: Math.round(m.coverage * 1000) / 1000 };
+      }
+    } catch { /* no cut-out: photos still animate, just without depth layers */ }
     return {
+      subjectMask,
       version: ANALYSIS_VERSION, brightness: r3(f.brightness), contrast: r3(f.contrast), sharpness: r3(f.sharpness), colorfulness: r3(f.colorfulness),
       motion: 0, quality: f.quality, focal: focusFrom(v.faces, v.subjects, f.focal), thirds: r3(f.focal.thirds), scenesMs: [], bestMoments: [],
       faces: { count: v.faces.length, boxes: v.faces }, subjects, category: categorize(v.faces.length, subjects), vision: v.engine,

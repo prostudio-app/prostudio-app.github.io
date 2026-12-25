@@ -1,0 +1,314 @@
+{
+ "url": "http://127.0.0.1:8766/#/",
+ "load": 3000,
+ "steps": [
+  {
+   "eval": "(()=>{const b=document.querySelector('[data-testid=new-video]'); if(!b) return 'NO BUTTON New video'; b.click(); return 'clicked New video'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<60000){ const v=(()=>{ try { return location.hash.startsWith('#/project/') && document.querySelector('[data-testid=media-summary]')?.textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "project",
+   "expect": "0 photos"
+  },
+  {
+   "files": {
+    "selector": "#add-media",
+    "paths": [
+     "${MEDIA}/set/photo01.jpg",
+     "${MEDIA}/set/photo02.jpg",
+     "${MEDIA}/set/photo03.jpg",
+     "${MEDIA}/set/photo04.jpg",
+     "${MEDIA}/set/photo05.jpg",
+     "${MEDIA}/set/photo06.jpg",
+     "${MEDIA}/set/photo07.jpg",
+     "${MEDIA}/set/photo08.jpg",
+     "${MEDIA}/set/photo09.jpg",
+     "${MEDIA}/set/photo10.jpg",
+     "${MEDIA}/set/clip1.mp4",
+     "${MEDIA}/set/clip2.mp4",
+     "${MEDIA}/set/clip3.mp4",
+     "${MEDIA}/set/clip4.mp4",
+     "${MEDIA}/set/clip5.mp4"
+    ]
+   }
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<180000){ const v=(()=>{ try { return document.querySelector('[data-testid=media-grid]')?.children.length === 15 && document.querySelector('[data-testid=media-summary]').textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "1. uploaded",
+   "expect": "10 photos \u00b7 5 videos"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<1200000){ const v=(()=>{ try { return !document.querySelector('[data-testid=analysis-status]') && 'analysed'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "analysis",
+   "expect": "analysed"
+  },
+  {
+   "eval": "location.hash = location.hash.replace(/\\/?$/, '/qa'); 'ok'"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<30000){ if (window.__qa) return 'qa ready'; await new Promise(r=>setTimeout(r,300)); } return 'TIMEOUT'; })()",
+   "log": "qa",
+   "expect": "qa ready"
+  },
+  {
+   "eval": "window.__qa.run('fx-golden-hour', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-golden-hour",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-golden-hour.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-golden-hour_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-golden-hour.mp4",
+   "log": "video"
+  },
+  {
+   "eval": "window.__qa.run('fx-hype-reel', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-hype-reel",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-hype-reel.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-hype-reel_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-hype-reel.mp4",
+   "log": "video"
+  },
+  {
+   "eval": "window.__qa.run('fx-wanderlust', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-wanderlust",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-wanderlust.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-wanderlust_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-wanderlust.mp4",
+   "log": "video"
+  },
+  {
+   "eval": "window.__qa.run('fx-confetti-pop', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-confetti-pop",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-confetti-pop.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-confetti-pop_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-confetti-pop.mp4",
+   "log": "video"
+  },
+  {
+   "eval": "window.__qa.run('fx-forever', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-forever",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-forever.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-forever_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-forever.mp4",
+   "log": "video"
+  },
+  {
+   "eval": "window.__qa.run('fx-home-movies', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-home-movies",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-home-movies.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-home-movies_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-home-movies.mp4",
+   "log": "video"
+  },
+  {
+   "eval": "window.__qa.run('fx-flash-sale', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-flash-sale",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-flash-sale.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-flash-sale_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-flash-sale.mp4",
+   "log": "video"
+  },
+  {
+   "eval": "window.__qa.run('fx-boardroom', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-boardroom",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-boardroom.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-boardroom_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-boardroom.mp4",
+   "log": "video"
+  },
+  {
+   "eval": "window.__qa.run('fx-hero-product', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-hero-product",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-hero-product.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-hero-product_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-hero-product.mp4",
+   "log": "video"
+  },
+  {
+   "eval": "window.__qa.run('fx-keynote', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-keynote",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-keynote.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-keynote_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-keynote.mp4",
+   "log": "video"
+  },
+  {
+   "eval": "window.__qa.run('fx-day-in-life', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-day-in-life",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-day-in-life.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-day-in-life_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-day-in-life.mp4",
+   "log": "video"
+  },
+  {
+   "eval": "window.__qa.run('fx-once-upon', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-once-upon",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-once-upon.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-once-upon_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-once-upon.mp4",
+   "log": "video"
+  },
+  {
+   "eval": "window.__qa.run('fx-neon-pulse', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-neon-pulse",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-neon-pulse.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-neon-pulse_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-neon-pulse.mp4",
+   "log": "video"
+  }
+ ]
+}

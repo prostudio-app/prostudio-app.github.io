@@ -57,3 +57,37 @@ the user's analysed media and a song into a timeline (see TIMELINE_SCHEMA.md).
 - "Regenerate" changes the seed, and a seeded random term changes the choices among
   similarly scored media.
 - Too-short clips are slowed to fit (never below 0.4×); past that the renderer holds the last frame.
+
+## v2 (flagships, mixed transitions, duration, text, overlays)
+
+- **Tiers:** 13 `flagship` templates (`src/core/templates/flagships.ts`), one per explorer category
+  (cinematic, instagram reels, travel, birthday, wedding, family, promotional, business, product ads,
+  corporate, vlogs, storytelling, music videos), hand-built to the brief's quality standard. The 100
+  earlier templates are labelled `basic`.
+- **Mixed transitions:** `transitionPalette: { calm, impact }`. Every cut gets a transition (half a
+  beat into fast scenes, ~0.75 beat otherwise); hero/burst/closer scenes draw from `impact`; never the
+  same twice in a row; every entry is used before any repeats; a match cut when both shots' subjects
+  line up; swipes and speed ramps follow the outgoing camera move; the cut nearest each music drop
+  gets the template's biggest transition.
+- **Total length:** `targetDurationMs` (15/30/45/60/90/120 s or custom). Beats are shared by scene
+  importance (hero 1.6, opener 1.35, closer 1.3, build 1, montage 0.9, burst 0.6) with the
+  largest-remainder method on whole or half beats; the last cut lands exactly on the length; all media
+  is placed when each item can get ≥ 0.6 s.
+- **Text slots:** `title`, `outro`, `caption`, `chapter` with any style from `render/text.ts STYLES`
+  and a layout (title, subtitle, lower third, callout, social, caption). Captions and chapters come
+  from the rule-based text generator (`core/ai/text.ts`) or the user's own lines.
+- **Overlays:** a scene can carry a generated overlay (particles, confetti, bokeh, lens flare, light
+  sweep, dust) on its own overlay track. `imageEffects` apply to photos only (2.5D depth, shadows).
+- **Keep my order:** the middle scenes take media in the user's list order.
+
+### Quality validation (brief §13)
+
+`#/project/<id>/qa`, driven by `tests/e2e/p10_quality.json` (`python3 tests/make_quality_plan.py`),
+builds each flagship from 10 photos + 5 clips at 15 s, **exports the MP4**, and checks the exported
+file: (1) ≥ 4 transitions of ≥ 3 kinds, (2) no back-to-back repeats, calm + impact used, ≥ 75 % of
+transitions visibly blend in the export, (3) effect scenes visibly differ from the same frame without
+effects, (4) every text item is visible in the export and animates in, (5) edit and MP4 length = the
+chosen length, (6) every cut on the beat grid, (7) the music's drops are confirmed in the sound and
+the cuts there get impact transitions, (8) export matches preview at 8 points, (9) a contact sheet and
+the MP4 are saved for a person to judge. A template is READY only after these checks **and** the
+user's approval of its exported video.

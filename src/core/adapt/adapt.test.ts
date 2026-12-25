@@ -1,5 +1,6 @@
+import { FLAGSHIP_CATEGORIES } from "../templates/flagships";
 import { describe, expect, it } from "vitest";
-import { adaptTemplate, averageSpeed, chooseWindow, type AdaptMedia } from "./adapt";
+import { adaptTemplate, allocateBeats, averageSpeed, chooseWindow, type AdaptMedia } from "./adapt";
 import { DEMO_TEMPLATES, TEMPLATES, templateById } from "../templates/library";
 import { CATEGORIES } from "../templates/families";
 import { validateTemplate } from "../templates/schema";
@@ -43,19 +44,32 @@ describe("template library", () => {
     expect(new Set(DEMO_TEMPLATES.map((t) => String(t.grade.params.look) + t.scenes.map((s) => s.transitionIn?.type).join())).size).toBe(5);
   });
 
-  it("has 100 valid templates, 5 in each of the 20 categories, no two alike", () => {
-    expect(TEMPLATES.length).toBe(100);
+  it("has 13 flagships (one per explorer category) and 100 basic templates, all valid and unique", () => {
+    expect(TEMPLATES.length).toBe(113);
     for (const t of TEMPLATES) expect(validateTemplate(t), t.id).toEqual([]);
-    expect(new Set(TEMPLATES.map((t) => t.id)).size).toBe(100);
-    expect(new Set(TEMPLATES.map((t) => t.name)).size).toBe(100);
+    expect(new Set(TEMPLATES.map((t) => t.id)).size).toBe(113);
+    expect(new Set(TEMPLATES.map((t) => t.name)).size).toBe(113);
+    const flag = TEMPLATES.filter((t) => t.tier === "flagship");
+    expect(flag).toHaveLength(13);
+    for (const c of FLAGSHIP_CATEGORIES) expect(flag.filter((t) => t.categories[0] === c), c).toHaveLength(1);
+    // flagships each have a mixed palette (≥ 3 calm + ≥ 2 impact), overlays, captions and an ending text
+    for (const t of flag) {
+      expect(t.transitionPalette!.calm.length, t.id).toBeGreaterThanOrEqual(3);
+      expect(t.transitionPalette!.impact.length, t.id).toBeGreaterThanOrEqual(2);
+      expect(t.scenes.some((s) => s.text?.slot === "title"), t.id).toBe(true);
+      expect(t.scenes.some((s) => s.text?.slot === "outro"), t.id).toBe(true);
+      expect(t.scenes.some((s) => s.overlay) || t.scenes.some((s) => s.effects?.some((e) => ["lensFlare", "particles", "bokeh", "glow"].includes(e.type))), t.id).toBe(true);
+    }
+    const basic = TEMPLATES.filter((t) => t.tier === "basic");
+    expect(basic).toHaveLength(100);
     expect(CATEGORIES.length).toBe(20);
-    for (const c of CATEGORIES) expect(TEMPLATES.filter((t) => t.categories[0] === c).length, c).toBe(5);
+    for (const c of CATEGORIES) expect(basic.filter((t) => t.categories[0] === c).length, c).toBe(5);
     // the edit "signature": structure (roles and beats), transitions, motions, look and tempo
     const sig = (t: (typeof TEMPLATES)[number]) => [t.bpm, t.grade.params.look, ...t.scenes.map((s) => `${s.role}:${s.beats}:${s.transitionIn?.type ?? "-"}:${s.motion}`)].join("|");
-    expect(new Set(TEMPLATES.map(sig)).size).toBe(100);
+    expect(new Set(TEMPLATES.map(sig)).size).toBe(113);
     // siblings in a category never share a structure
     for (const c of CATEGORIES) {
-      const shapes = TEMPLATES.filter((t) => t.categories[0] === c).map((t) => t.scenes.map((s) => s.role).join(","));
+      const shapes = basic.filter((t) => t.categories[0] === c).map((t) => t.scenes.map((s) => s.role).join(","));
       expect(new Set(shapes).size, c).toBe(5);
     }
   });
@@ -206,5 +220,78 @@ describe("window choice", () => {
     const w = chooseWindow(v, 2000);
     expect(w).toBeGreaterThanOrEqual(6000);
     expect(w + 2000).toBeLessThanOrEqual(12000);
+  });
+});
+
+describe("duration engine", () => {
+  // the brief's example: 10 photos and 3 videos, arranged within the chosen length
+  const tenAndThree = (): AdaptMedia[] => [
+    ...Array.from({ length: 10 }, (_, i) => photo(i + 1, { quality: 50 + i * 4 })),
+    ...Array.from({ length: 3 }, (_, i) => video(i + 1, 5000 + i * 3000, { motion: 0.03 + i * 0.02 })),
+  ];
+  const lengths = [15, 30, 45, 60, 90, 120].map((s) => s * 1000);
+  for (const id of ["cinematic-rise", "beat-rush", "soft-memories", "wanderlust", "showcase"]) {
+    for (const target of lengths) {
+      it(`${id}: ${target / 1000} s is hit exactly, on the beat, without gaps`, () => {
+        const t = templateById(id)!;
+        const r = adaptTemplate(t, tenAndThree(), { output: out, targetDurationMs: target, title: "Hi" });
+        expect(r.durationMs).toBe(target);
+        expect(validateTimeline(r.timeline)).toEqual([]);
+        expect(coverageGaps(r)).toEqual([]);
+        expect(r.timeline.targetDurationMs).toBe(target);
+        // every cut except the final end sits on the beat grid
+        const beat = 60000 / t.bpm;
+        for (const x of r.timeline.transitions) {
+          const to = r.timeline.tracks[0].clips.find((c) => c.id === x.toClipId)!;
+          const b = (to.startMs + x.durationMs / 2) / beat;
+          expect(Math.abs(b * 2 - Math.round(b * 2))).toBeLessThan(0.05); // whole or half beats
+        }
+        // clips are not all the same length
+        expect(new Set(r.plan.map((p) => Math.round(p.durationMs / 50))).size).toBeGreaterThan(1);
+        // all 13 items are arranged within the length (each gets at least ~0.6 s)
+        expect(new Set(r.plan.map((p) => p.mediaId)).size).toBe(13);
+      });
+    }
+  }
+
+  it("a custom length and changing it after generating both work", () => {
+    const t = templateById("wanderlust")!;
+    const a = adaptTemplate(t, tenAndThree(), { output: out, targetDurationMs: 37_500 });
+    const b = adaptTemplate(t, tenAndThree(), { output: out, targetDurationMs: 22_000 });
+    expect([a.durationMs, b.durationMs]).toEqual([37_500, 22_000]);
+    expect(b.plan.length).toBeLessThan(a.plan.length);
+  });
+
+  it("gives important scenes more time", () => {
+    const t = templateById("cinematic-rise")!;
+    const beats = allocateBeats(t.scenes, 40);
+    expect(beats.reduce((x, y) => x + y, 0)).toBe(40);
+    const hero = beats[t.scenes.findIndex((s) => s.role === "hero")];
+    const montage = beats[t.scenes.findIndex((s) => s.role === "montage")];
+    expect(hero).toBeGreaterThan(montage);
+  });
+});
+
+describe("beat drops in the edit", () => {
+  it("gives the cut on a drop an impactful transition", () => {
+    const t = templateById("soft-memories")!; // calm template: its normal cuts are dissolves
+    const base = adaptTemplate(t, tenAndFive(), { output: out });
+    const cut = base.timeline.tracks[0].clips[3];
+    const x0 = base.timeline.transitions.find((x) => x.toClipId === cut.id)!;
+    const boundary = cut.startMs + x0.durationMs / 2;
+    const r = adaptTemplate(t, tenAndFive(), { output: out, dropsMs: [boundary + 40] });
+    const x = r.timeline.transitions.find((y) => y.toClipId === cut.id)!;
+    expect(["velocity", "flash", "cinematicZoom", "zoomPunch"]).toContain(x.type);
+  });
+});
+
+describe("keep my order", () => {
+  it("middle scenes follow the media list order", () => {
+    const media = tenAndFive();
+    const r = adaptTemplate(templateById("fx-wanderlust")!, media, { output: out, keepOrder: true, seed: 3 });
+    const rank = new Map(media.map((m, i) => [m.id, i]));
+    const mid = r.plan.filter((p) => !["opener", "hero", "closer"].includes(p.role)).map((p) => rank.get(p.mediaId)!);
+    expect(mid).toEqual([...mid].sort((a, b) => a - b));
+    expect(validateTimeline(r.timeline)).toEqual([]);
   });
 });

@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEven
 import type { MediaItem, Project } from "../../core/storage/projects";
 import type { Clip, Timeline } from "../../core/schema/timeline";
 import { timelineDurationMs } from "../../core/schema/timeline";
-import { History, deleteClip, moveClip, replaceMedia, setLook, setMotion, setSpeed, setText, setTransition, splitClip, toggleEffect, trimClip } from "../../core/edit/ops";
+import { History, addAudio, addGenerator, addOverlay, addText, deleteClip, moveClip, moveClipStart, removeKeyframe, replaceMedia, setBox, setFades, setKeyframe, setLook, setMotion, setSpeed, setText, setTextStyle, setTransition, setVolume, splitClip, toggleEffect, trimClip } from "../../core/edit/ops";
+import { FONTS, STYLES as TEXT_STYLES, resolveStyle } from "../../core/render/text";
+import { poseAt } from "../../core/render/timeline-math";
 import { EFFECTS } from "../../core/effects/catalog";
 import { MOTIONS } from "../../core/templates/motion";
 import { LOOKS } from "../../core/render/looks";
@@ -14,9 +16,12 @@ import { Player } from "../components/Player";
 import { assetBlobFor, soundSources } from "../edit";
 
 const TRANSITIONS = ["cut", ...Object.values(EFFECTS).filter((e) => e.kind === "transition" && e.name !== "cut").map((e) => e.name)];
-const CLIP_FX = ["vignette", "filmGrain", "rgbSplit", "motionBlur", "lightLeakOverlay", "letterbox", "parallax", "splitScreen"];
+const CLIP_FX = ["parallax3d", "bgBlur", "depthFog", "subjectShadow", "glow", "lensFlare", "particles", "bokeh", "motionBlur", "directionalBlur", "rgbSplit", "filmGrain", "dust", "vintage", "vignette", "lightLeakOverlay", "letterbox", "parallax", "splitScreen", "freeze"];
 const TEXT_ANIMS = Object.values(EFFECTS).filter((e) => e.kind === "text").map((e) => e.name);
-const STYLES = ["bold", "serif", "mono", "script"] as const;
+const STYLES = Object.keys(TEXT_STYLES);
+const GENERATORS = ["particles", "confetti", "bokeh", "lensFlare", "lightSweep", "dust"] as const;
+const KF_PROPS = [["scale", "Zoom", 0.5, 3, 0.05], ["x", "Move X", -0.5, 0.5, 0.01], ["y", "Move Y", -0.5, 0.5, 0.01], ["rotation", "Rotate", -45, 45, 1], ["opacity", "Opacity", 0, 1, 0.05]] as const;
+type Panel = "media" | "transitions" | "effects" | "text" | "audio" | "color";
 const label = (name: string) => EFFECTS[name]?.label ?? name.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
 
 
@@ -32,6 +37,8 @@ export function EditorScreen({ id }: { id: string }) {
   const [seekTo, setSeekTo] = useState<{ ms: number } | undefined>();
   const [pps, setPps] = useState(60); // pixels per second (zoom)
   const [error, setError] = useState<string | null>(null);
+  const [panel, setPanel] = useState<Panel>("media");
+  const soundInput = useRef<HTMLInputElement>(null);
   const soundtrack = useRef(new SoundtrackPlayer());
 
   useEffect(() => {
@@ -82,6 +89,21 @@ export function EditorScreen({ id }: { id: string }) {
   const frame = 1000 / tl.output.fps;
   const selClip: Clip | undefined = tl.tracks.flatMap((t) => t.clips).find((c) => c.id === sel);
   const isText = !!selClip?.text;
+  const selTrack = tl.tracks.find((t) => t.clips.some((c) => c.id === sel));
+  const isMain = selTrack === main;
+  const isLayer = !!selClip && !isText && !isMain;
+  const assetOf = (m: MediaItem) => ({ id: m.id, kind: m.kind, name: m.name, width: m.width, height: m.height, durationMs: m.durationMs, hasAudio: m.hasAudio });
+  const at = Math.max(0, Math.min(playhead, duration - 1000));
+  const addSound = async (f: File) => {
+    try {
+      const { probeFile } = await import("../../core/media/probe");
+      const probed = await probeFile(f);
+      if (probed.kind !== "audio" && !probed.hasAudio) throw new Error("this file has no sound");
+      const item = await store.addMedia(id, f, { ...probed, kind: "audio" });
+      setMedia(await store.listMedia(id));
+      await commit(addAudio(tl, assetOf(item), at));
+    } catch (x) { setError("Couldn't add the sound: " + (x as Error).message); }
+  };
   const seek = (ms: number) => { const v = Math.max(0, Math.min(duration, ms)); setPlayhead(v); setSeekTo({ ms: v }); };
 
   return (
@@ -103,12 +125,104 @@ export function EditorScreen({ id }: { id: string }) {
           <ToolButton onClick={() => setPps((v) => Math.min(300, v * 1.5))} label="＋" />
         </div>
 
+        <div className="glass rounded-2xl p-2" data-testid="panels">
+          <div className="flex gap-1 overflow-x-auto [scrollbar-width:none]" role="tablist">
+            {([["media", "▦ Media"], ["transitions", "⇄ Transitions"], ["effects", "✦ Effects"], ["text", "T Text"], ["audio", "♪ Audio"], ["color", "◐ Colour"]] as [Panel, string][]).map(([k, l]) => (
+              <button key={k} role="tab" aria-selected={panel === k} onClick={() => setPanel(k)} className="chip" aria-pressed={panel === k} data-testid={`panel-${k}`}>{l}</button>
+            ))}
+          </div>
+          <div className="mt-2 text-xs">
+            {panel === "media" && (
+              <div>
+                <p className="mb-1 text-muted">Tap to add as a picture-in-picture layer at the playhead</p>
+                <ul className="grid grid-cols-6 gap-1" data-testid="layer-media">
+                  {media.filter((m) => m.kind !== "audio").map((m) => (
+                    <li key={m.id}><button onClick={() => commit(addOverlay(tl, assetOf(m), at, Math.min(3000, duration - at)))} className="block w-full overflow-hidden rounded border border-line" aria-label={`Add ${m.name} as a layer`}>
+                      <BlobImage blob={thumbs[m.id] ?? null} className="aspect-square w-full object-cover" /></button></li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {panel === "transitions" && (
+              <div className="flex flex-wrap gap-1.5" data-testid="transitions-panel">
+                {sel && isMain && main.clips[0]?.id !== sel ? TRANSITIONS.map((t) => (
+                  <button key={t} className="chip" aria-pressed={(tl.transitions.find((x) => x.toClipId === sel)?.type ?? "cut") === t} onClick={() => commit(setTransition(tl, sel, t === "cut" ? null : t))}>{label(t)}</button>
+                )) : <p className="text-muted">Select a video clip (not the first) to choose how it comes in.</p>}
+              </div>
+            )}
+            {panel === "effects" && (
+              <div>
+                <p className="mb-1 text-muted">Effect layers over the whole picture, from the playhead for 3 s</p>
+                <div className="flex flex-wrap gap-1.5" data-testid="fx-layers">
+                  {GENERATORS.map((g) => <button key={g} className="chip" onClick={() => commit(addGenerator(tl, g, at, Math.min(3000, duration - at)))}>＋ {label(g === "confetti" ? "particles" : g === "lightSweep" ? "lensFlare" : g)}{g === "confetti" ? " (confetti)" : g === "lightSweep" ? " (sweep)" : ""}</button>)}
+                </div>
+                {sel && isMain && <p className="mt-2 text-muted">Clip effects for the selected clip are in the inspector below.</p>}
+              </div>
+            )}
+            {panel === "text" && (
+              <div className="flex flex-wrap gap-1.5" data-testid="text-presets">
+                {([["Title", "headline", "cinematicTitle", "title"], ["Caption", "caption", "wordPop", "caption"], ["Lower third", "caption", "blockReveal", "lowerThird"], ["Callout", "sticker", "letterPop", "callout"], ["Neon", "neonCity", "neonFlicker", "title"], ["Social title", "impact", "stomp", "social"], ["Subtitle", "glowSoft", "wordFade", "subtitle"], ["Handwritten", "handwritten", "handwritten", "title"]] as const).map(([name, style, anim, layout]) => (
+                  <button key={name} className="chip" onClick={() => { const next = addText(tl, at, 2500, { content: name === "Lower third" ? "Your name" : "Your text", style, animation: anim, layout, ...(layout === "lowerThird" ? { sub: "Subtitle" } : {}) }); commit(next); setSel(next.tracks.find((t) => t.kind === "text")!.clips.at(-1)!.id); }}>＋ {name}</button>
+                ))}
+              </div>
+            )}
+            {panel === "audio" && (
+              <div className="space-y-2" data-testid="audio-panel">
+                <Button className="min-h-9 w-full text-xs" onClick={() => soundInput.current?.click()}>＋ Add a sound or voice-over at the playhead</Button>
+                <input ref={soundInput} type="file" accept="audio/*,video/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) addSound(f); }} />
+                <p className="text-muted">Select a sound clip (or a video clip) to set its volume and fades.</p>
+              </div>
+            )}
+            {panel === "color" && (
+              <div className="flex flex-wrap gap-1.5" data-testid="color-panel">
+                {Object.keys(LOOKS).map((l) => <button key={l} className="chip" aria-pressed={sel ? String(selClip?.effects.find((e) => e.type === "grade")?.params.look) === l : false} onClick={() => commit(setLook(tl, sel && isMain ? sel : null, l))}>{label(l)}</button>)}
+                <p className="w-full text-muted">With a clip selected the look applies to it; otherwise to every clip.</p>
+              </div>
+            )}
+          </div>
+        </div>
+
         <TimelineView tl={tl} pps={pps} playhead={playhead} sel={sel} thumbs={thumbs}
           onSelect={setSel} onSeek={seek}
           onMove={(cid, index) => commit(moveClip(tl, cid, index))}
+          onSlide={(cid, start) => commit(moveClipStart(tl, cid, start))}
           onTrim={(cid, d) => commit(trimClip(tl, cid, d))} />
 
-        {selClip && !isText && (
+        {selClip && (selClip.assetId && (tl.assets[selClip.assetId]?.kind !== "image")) && (
+          <Card data-testid="sound-inspector">
+            <Row label="Volume"><input type="range" min={0} max={2} step={0.05} defaultValue={selClip.volume ?? (isMain ? 0 : 1)} key={`v${selClip.id}`} className="w-full accent-accent" data-testid="volume"
+              onPointerUp={(e) => commit(setVolume(tl, selClip.id, Number((e.target as HTMLInputElement).value)))} onKeyUp={(e) => commit(setVolume(tl, selClip.id, Number((e.target as HTMLInputElement).value)))} />
+              <span className="ml-2 w-10 text-right text-xs text-muted">{Math.round((selClip.volume ?? (isMain ? 0 : 1)) * 100)}%</span></Row>
+            <Row label="Fade in / out">
+              <select className="sel" value={selClip.fadeInMs ?? 0} onChange={(e) => commit(setFades(tl, selClip.id, Number(e.target.value), selClip.fadeOutMs ?? 0))} data-testid="fade-in">{[0, 250, 500, 1000, 2000].map((v) => <option key={v} value={v}>{v / 1000}s</option>)}</select>
+              <select className="sel ml-2" value={selClip.fadeOutMs ?? 0} onChange={(e) => commit(setFades(tl, selClip.id, selClip.fadeInMs ?? 0, Number(e.target.value)))} data-testid="fade-out">{[0, 250, 500, 1000, 2000].map((v) => <option key={v} value={v}>{v / 1000}s</option>)}</select>
+            </Row>
+            {isMain && <p className="mt-1 text-xs text-muted">Raise a clip's volume to hear its own sound over the music.</p>}
+          </Card>
+        )}
+
+        {selClip && !isText && (selClip.assetId || selClip.generator) && (
+          <KeyframeCard clip={selClip} playhead={playhead} onAdd={(prop, v) => commit(setKeyframe(tl, selClip.id, prop, (playhead - selClip.startMs) / selClip.durationMs, v))}
+            onRemove={(prop, t) => commit(removeKeyframe(tl, selClip.id, prop, t))} />
+        )}
+
+        {isLayer && selClip?.assetId && (
+          <Card data-testid="layer-inspector">
+            <p className="mb-1 text-sm font-semibold">Layer position and size</p>
+            {(["x", "y", "w", "h"] as const).map((k) => {
+              const b = selClip.box ?? { x: 0, y: 0, w: 1, h: 1 };
+              return <Row key={k} label={{ x: "Left", y: "Top", w: "Width", h: "Height" }[k]}><input type="range" min={0} max={1} step={0.01} defaultValue={b[k]} key={`${selClip.id}${k}`} className="w-full accent-accent"
+                onPointerUp={(e) => commit(setBox(tl, selClip.id, { ...b, [k]: Number((e.target as HTMLInputElement).value) }))} /></Row>;
+            })}
+            <div className="mt-2 flex gap-1.5">
+              <button className="chip" onClick={() => commit(setBox(tl, selClip.id, { x: 0, y: 0, w: 1, h: 1 }))}>Full frame</button>
+              <button className="chip" onClick={() => commit(setBox(tl, selClip.id, { x: 0.55, y: 0.06, w: 0.4, h: 0.3 }))}>Corner</button>
+              <button className="chip" onClick={() => commit(setBox(tl, selClip.id, { x: 0, y: 0, w: 0.5, h: 1 }))}>Split left</button>
+            </div>
+          </Card>
+        )}
+
+        {selClip && !isText && isMain && (
           <Card data-testid="inspector">
             <div className="mb-2 flex items-center gap-2">
               <BlobImage blob={thumbs[selClip.assetId ?? ""] ?? null} className="h-10 w-8 rounded object-cover" />
@@ -169,10 +283,12 @@ export function EditorScreen({ id }: { id: string }) {
               </select>
             </Row>
             <Row label="Style">
-              <div className="flex gap-1">{STYLES.map((s) => (
-                <button key={s} onClick={() => commit(setText(tl, selClip.id, { style: s }))} className={`rounded-lg border px-2 py-1 text-xs font-semibold capitalize ${selClip.text!.style === s ? "border-accent bg-accent/15" : "border-line bg-panel2"}`}>{s}</button>
+              <div className="flex flex-wrap gap-1">{STYLES.map((s) => (
+                <button key={s} onClick={() => commit(setText(tl, selClip.id, { style: s, styleDef: undefined }))} className={`rounded-lg border px-2 py-1 text-xs font-semibold ${selClip.text!.style === s ? "border-accent bg-accent/15" : "border-line bg-panel2"}`}>{s}</button>
               ))}</div>
             </Row>
+            <TextStyleControls clip={selClip} onStyle={(p) => commit(setTextStyle(tl, selClip.id, p))}
+              onLayout={(layout) => commit(setText(tl, selClip.id, { layout }))} onDuration={(ms) => commit(trimClip(tl, selClip.id, ms))} />
           </Card>
         )}
         {!sel && <p className="text-center text-xs text-muted">Tap a clip to edit it. Drag a clip to move it, drag its right edge to trim. Tap the ruler to move the playhead.{textTrack ? "" : ""}</p>}
@@ -197,12 +313,11 @@ function Row({ label: text, children }: { label: string; children: React.ReactNo
 }
 
 /** Multitrack timeline: ruler, video track (drag to reorder, edge to trim), text track, music track. */
-function TimelineView({ tl, pps, playhead, sel, thumbs, onSelect, onSeek, onMove, onTrim }: {
+function TimelineView({ tl, pps, playhead, sel, thumbs, onSelect, onSeek, onMove, onSlide, onTrim }: {
   tl: Timeline; pps: number; playhead: number; sel: string | null; thumbs: Record<string, Blob | null>;
-  onSelect: (id: string) => void; onSeek: (ms: number) => void; onMove: (id: string, index: number) => void; onTrim: (id: string, durationMs: number) => void;
+  onSelect: (id: string) => void; onSeek: (ms: number) => void; onMove: (id: string, index: number) => void; onSlide: (id: string, startMs: number) => void; onTrim: (id: string, durationMs: number) => void;
 }) {
   const main = tl.tracks.find((t) => t.kind === "video")!;
-  const text = tl.tracks.find((t) => t.kind === "text");
   const duration = timelineDurationMs(tl);
   const px = (ms: number) => (ms / 1000) * pps;
   const [drag, setDragState] = useState<{ id: string; mode: "move" | "trim"; x0: number; dx: number } | null>(null);
@@ -221,10 +336,11 @@ function TimelineView({ tl, pps, playhead, sel, thumbs, onSelect, onSeek, onMove
   const up = () => {
     const drag = dragRef.current;
     if (!drag) return;
-    const c = main.clips.find((x) => x.id === drag.id) ?? text?.clips.find((x) => x.id === drag.id);
+    const c = tl.tracks.flatMap((t) => t.clips).find((x) => x.id === drag.id);
     if (c && Math.abs(drag.dx) > 4) {
       const dms = (drag.dx / pps) * 1000;
       if (drag.mode === "trim") onTrim(c.id, c.durationMs + dms);
+      else if (!main.clips.includes(c)) onSlide(c.id, c.startMs + dms);
       else if (main.clips.includes(c)) {
         const centre = c.startMs + c.durationMs / 2 + dms;
         const others = main.clips.filter((x) => x.id !== c.id);
@@ -261,15 +377,30 @@ function TimelineView({ tl, pps, playhead, sel, thumbs, onSelect, onSeek, onMove
             );
           })}
         </TrackRow>
-        {text && (
-          <TrackRow name="Text">
-            {text.clips.map((c) => (
-              <div key={c.id} data-testid="tl-text" onPointerDown={(e) => { e.stopPropagation(); onSelect(c.id); }}
-                className={`absolute top-1 h-7 truncate rounded-md border px-1.5 text-[11px] leading-6 ${sel === c.id ? "border-accent bg-accent/30" : "border-line bg-panel2"}`}
-                style={{ left: px(c.startMs), width: Math.max(20, px(c.durationMs)) }}>T {c.text?.content}</div>
+        {tl.tracks.filter((t) => t !== main && t.kind !== "audio").map((t) => (
+          <TrackRow key={t.id} name={t.kind === "text" ? "Text" : t.id === "fx" ? "Effects" : "Layer"}>
+            {t.clips.map((c) => {
+              const d = drag?.id === c.id ? drag : null;
+              return (
+                <div key={c.id} data-testid={t.kind === "text" ? "tl-text" : "tl-layer"} onPointerDown={(e) => down(e, c.id, "move")}
+                  className={`absolute top-1 h-7 truncate rounded-md border px-1.5 text-[11px] leading-6 ${sel === c.id ? "border-gold bg-accent/40" : t.kind === "text" ? "border-line bg-panel2" : "border-accent2/40 bg-accent2/20"}`}
+                  style={{ left: px(c.startMs) + (d?.mode === "move" ? d.dx : 0), width: Math.max(20, px(c.durationMs) + (d?.mode === "trim" ? d.dx : 0)), touchAction: "none" }}>
+                  {c.text ? `T ${c.text.content}` : c.generator ? `✦ ${c.generator.type}` : `▣ ${tl.assets[c.assetId ?? ""]?.name ?? ""}`}
+                  <span onPointerDown={(e) => down(e, c.id, "trim")} className="absolute right-0 top-0 h-full w-2.5 cursor-ew-resize bg-white/50" style={{ touchAction: "none" }} />
+                </div>
+              );
+            })}
+          </TrackRow>
+        ))}
+        {tl.tracks.filter((t) => t.kind === "audio").map((t) => (
+          <TrackRow key={t.id} name="Sound">
+            {t.clips.map((c) => (
+              <div key={c.id} data-testid="tl-audio" onPointerDown={(e) => down(e, c.id, "move")}
+                className={`absolute top-1 h-7 truncate rounded-md border px-1.5 text-[11px] leading-6 text-accent2 ${sel === c.id ? "border-gold bg-accent2/40" : "border-accent2/40 bg-accent2/15"}`}
+                style={{ left: px(c.startMs) + (drag?.id === c.id && drag.mode === "move" ? drag.dx : 0), width: Math.max(20, px(c.durationMs)), touchAction: "none" }}>♪ {tl.assets[c.assetId ?? ""]?.name}</div>
             ))}
           </TrackRow>
-        )}
+        ))}
         {tl.music && (
           <TrackRow name="Music">
             <div className="absolute top-1 h-7 truncate rounded-md bg-accent2/25 px-1.5 text-[11px] leading-7 text-accent2" style={{ left: 0, width: px(duration) }}>♪ {tl.assets[tl.music.assetId]?.name}</div>
@@ -286,6 +417,59 @@ function TrackRow({ name, children }: { name: string; children: React.ReactNode 
     <div className="relative border-b border-line" style={{ height: name === "Video" ? 56 : 36 }}>
       <span className="pointer-events-none absolute left-1 top-0 z-[60] text-[9px] font-semibold uppercase tracking-wider text-white/60">{name}</span>
       {children}
+    </div>
+  );
+}
+
+/** Keyframes for the selected clip: pick a property, set its value at the playhead; remove existing ones. */
+function KeyframeCard({ clip, playhead, onAdd, onRemove }: { clip: Clip; playhead: number; onAdd: (prop: keyof Clip["keyframes"], v: number) => void; onRemove: (prop: keyof Clip["keyframes"], t: number) => void }) {
+  const [prop, setProp] = useState<(typeof KF_PROPS)[number][0]>("scale");
+  const spec = KF_PROPS.find((p) => p[0] === prop)!;
+  const local = Math.max(0, Math.min(1, (playhead - clip.startMs) / clip.durationMs));
+  const now = poseAt(clip.keyframes, local)[prop === "rotation" ? "rotation" : prop];
+  const [val, setVal] = useState(now);
+  useEffect(() => setVal(now), [now, prop]);
+  const inside = playhead >= clip.startMs && playhead <= clip.startMs + clip.durationMs;
+  return (
+    <Card data-testid="keyframes">
+      <p className="mb-1 text-sm font-semibold">Keyframes</p>
+      <Row label="Property"><select className="sel" value={prop} onChange={(e) => setProp(e.target.value as typeof prop)} data-testid="kf-prop">{KF_PROPS.map((p) => <option key={p[0]} value={p[0]}>{p[1]}</option>)}</select></Row>
+      <Row label={`Value ${typeof val === "number" ? val.toFixed(2) : ""}`}><input type="range" min={spec[2]} max={spec[3]} step={spec[4]} value={val} onChange={(e) => setVal(Number(e.target.value))} className="w-full accent-accent" data-testid="kf-value" /></Row>
+      <Button className="mt-2 min-h-9 w-full text-xs" disabled={!inside} onClick={() => onAdd(prop, val)} data-testid="kf-add">◆ Set keyframe at {(playhead / 1000).toFixed(2)}s</Button>
+      {!inside && <p className="mt-1 text-xs text-muted">Move the playhead inside this clip to add a keyframe.</p>}
+      <ul className="mt-2 flex flex-wrap gap-1.5" data-testid="kf-list">
+        {(clip.keyframes[prop] ?? []).map((k) => (
+          <li key={k.t}><button className="chip" onClick={() => onRemove(prop, k.t)} title="Remove">◆ {(clip.startMs / 1000 + (k.t * clip.durationMs) / 1000).toFixed(2)}s = {k.v.toFixed(2)} ✕</button></li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+/** Text customisation: font, size, colour, gradient, position, alignment, layout, duration, background, shadow, outline, effect. */
+function TextStyleControls({ clip, onStyle, onLayout, onDuration }: {
+  clip: Clip; onStyle: (p: NonNullable<NonNullable<Clip["text"]>["styleDef"]>) => void; onLayout: (l: NonNullable<NonNullable<Clip["text"]>["layout"]>) => void; onDuration: (ms: number) => void;
+}) {
+  const st = resolveStyle(clip.text!);
+  return (
+    <div className="mt-2 border-t border-line pt-2" data-testid="text-style">
+      <Row label="Font"><select className="sel" value={st.font} onChange={(e) => onStyle({ font: e.target.value })} data-testid="text-font">{Object.keys(FONTS).map((f) => <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>)}</select></Row>
+      <Row label="Size"><input type="range" min={0.03} max={0.2} step={0.005} defaultValue={st.size} key={`s${clip.id}`} className="w-full accent-accent" onPointerUp={(e) => onStyle({ size: Number((e.target as HTMLInputElement).value) })} data-testid="text-size" /></Row>
+      <Row label="Colour"><input type="color" value={st.color} onChange={(e) => onStyle({ color: e.target.value, gradient: undefined })} data-testid="text-color" />
+        <span className="ml-3 text-xs text-muted">Gradient</span><input type="color" className="ml-1" value={st.gradient?.[0] ?? "#c9b8ff"} onChange={(e) => onStyle({ gradient: [e.target.value, st.gradient?.[1] ?? "#f0c04a"], effect: "gradient" })} />
+        <input type="color" className="ml-1" value={st.gradient?.[1] ?? "#f0c04a"} onChange={(e) => onStyle({ gradient: [st.gradient?.[0] ?? "#c9b8ff", e.target.value], effect: "gradient" })} /></Row>
+      <Row label="Position"><input type="range" min={0.05} max={0.95} step={0.01} defaultValue={st.x ?? 0.5} key={`x${clip.id}`} aria-label="Horizontal position" className="w-1/2 accent-accent" onPointerUp={(e) => onStyle({ x: Number((e.target as HTMLInputElement).value) })} data-testid="text-x" />
+        <input type="range" min={0.05} max={0.95} step={0.01} defaultValue={st.y ?? 0.5} key={`y${clip.id}`} aria-label="Vertical position" className="ml-2 w-1/2 accent-accent" onPointerUp={(e) => onStyle({ y: Number((e.target as HTMLInputElement).value) })} data-testid="text-y" /></Row>
+      <Row label="Align"><div className="flex gap-1">{(["left", "center", "right"] as const).map((a) => <button key={a} className="chip" aria-pressed={(st.align ?? "center") === a} onClick={() => onStyle({ align: a })}>{a}</button>)}</div></Row>
+      <Row label="Layout"><select className="sel" value={clip.text!.layout ?? "title"} onChange={(e) => onLayout(e.target.value as NonNullable<NonNullable<Clip["text"]>["layout"]>)} data-testid="text-layout">{["title", "subtitle", "lowerThird", "callout", "social", "caption"].map((l) => <option key={l} value={l}>{label(l)}</option>)}</select></Row>
+      <Row label="Duration"><select className="sel" value={[1000, 1500, 2000, 3000, 4000, 6000].includes(clip.durationMs) ? clip.durationMs : ""} onChange={(e) => onDuration(Number(e.target.value))} data-testid="text-duration">
+        <option value="" disabled>{(clip.durationMs / 1000).toFixed(1)}s</option>{[1000, 1500, 2000, 3000, 4000, 6000].map((v) => <option key={v} value={v}>{v / 1000}s</option>)}</select></Row>
+      <Row label="Background"><input type="checkbox" checked={!!st.background} onChange={(e) => onStyle({ background: e.target.checked ? "rgba(0,0,0,0.55)" : null })} className="h-4 w-4 accent-accent" data-testid="text-bg" />
+        {st.background && <input type="color" className="ml-2" value={st.background.startsWith("#") ? st.background : "#000000"} onChange={(e) => onStyle({ background: e.target.value })} />}</Row>
+      <Row label="Shadow"><input type="checkbox" checked={!!st.shadow} onChange={(e) => onStyle({ shadow: e.target.checked })} className="h-4 w-4 accent-accent" data-testid="text-shadow" /></Row>
+      <Row label="Outline"><input type="checkbox" checked={!!st.outline} onChange={(e) => onStyle({ outline: e.target.checked ? "#000000" : null })} className="h-4 w-4 accent-accent" data-testid="text-outline" />
+        {st.outline && <input type="color" className="ml-2" value={st.outline} onChange={(e) => onStyle({ outline: e.target.value })} />}</Row>
+      <Row label="Effect"><div className="flex flex-wrap gap-1">{(["none", "neon", "glow", "3d", "gradient"] as const).map((x) => <button key={x} className="chip" aria-pressed={(st.effect ?? "none") === x} onClick={() => onStyle({ effect: x })} data-testid={`text-effect-${x}`}>{x}</button>)}</div></Row>
     </div>
   );
 }

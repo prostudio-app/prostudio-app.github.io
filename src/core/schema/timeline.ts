@@ -9,7 +9,9 @@
  */
 
 export const TIMELINE_SCHEMA = "prostudio.timeline" as const;
-export const TIMELINE_VERSION = 1 as const;
+export const TIMELINE_VERSION = 2 as const;
+/** versions this app can read (older ones are migrated on load) */
+export const READABLE_VERSIONS = [1, 2] as const;
 
 export type Id = string;
 export type AspectRatio = "9:16" | "16:9" | "1:1" | "4:5";
@@ -64,11 +66,46 @@ export interface EffectRef {
 /** Playback speed: a constant, or a ramp over the clip's own 0..1 time. */
 export type Speed = number | { ramp: Keyframe[] };
 
+/** Full text styling (v2). Every field is optional; the style preset fills the rest. */
+export interface TextStyle {
+  font?: string;
+  /** size as a fraction of the frame's short edge (0.02 .. 0.25) */
+  size?: number;
+  color?: string;
+  /** two colours for a gradient fill */
+  gradient?: [string, string];
+  /** centre of the text block, 0..1 of the frame */
+  x?: number;
+  y?: number;
+  align?: "left" | "center" | "right";
+  background?: string | null;
+  shadow?: boolean;
+  outline?: string | null;
+  /** look of the letters */
+  effect?: "none" | "neon" | "glow" | "3d" | "gradient";
+  weight?: number;
+  uppercase?: boolean;
+  letterSpacing?: number;
+}
+
+export type TextLayout = "title" | "subtitle" | "lowerThird" | "callout" | "social" | "caption";
+
 export interface TextSpec {
   content: string;
   style: string;
-  /** reference into the typography/animation library (phase 5) */
+  /** reference into the typography/animation library */
   animation?: string;
+  /** v2: detailed styling and layout */
+  styleDef?: TextStyle;
+  layout?: TextLayout;
+  /** second line (lower thirds, callouts) */
+  sub?: string;
+}
+
+/** v2: overlays drawn by the engine itself (no media file) */
+export interface GeneratorSpec {
+  type: "particles" | "bokeh" | "lensFlare" | "lightSweep" | "dust" | "confetti";
+  params: Record<string, number | string | boolean>;
 }
 
 export interface Clip {
@@ -87,6 +124,14 @@ export interface Clip {
   text?: TextSpec;
   /** the template scene this clip fills; lets "replace media" keep the scene's animation */
   sceneId?: string;
+  /** v2: sound level of this clip (0..2, 1 = as recorded) and fades */
+  volume?: number;
+  fadeInMs?: number;
+  fadeOutMs?: number;
+  /** v2: overlay clips: generated element, placement box (0..1) and blend mode */
+  generator?: GeneratorSpec;
+  box?: { x: number; y: number; w: number; h: number };
+  blend?: "normal" | "screen" | "add" | "multiply";
 }
 
 export type TrackKind = "video" | "overlay" | "text" | "audio";
@@ -114,6 +159,10 @@ export interface MusicSpec {
   gainDb: number;
   /** beat times in ms on the output timeline (phase 6) */
   beatsMs: number[];
+  /** v2: big moments in the music (energy rises after quieter parts) */
+  dropsMs?: number[];
+  /** v2: manual nudge of the beat grid, ms */
+  beatOffsetMs?: number;
 }
 
 export interface Timeline {
@@ -126,6 +175,15 @@ export interface Timeline {
   music?: MusicSpec;
   /** which template (and template version) produced this timeline, if any */
   template?: { id: string; version: number };
+  /** v2: the length the user asked for, if any */
+  targetDurationMs?: number;
+}
+
+/** Bring an older timeline up to the current version (v1 → v2 adds only optional fields). */
+export function migrateTimeline(tl: Timeline | (Omit<Timeline, "version"> & { version: number })): Timeline {
+  if (tl.version === TIMELINE_VERSION) return tl as Timeline;
+  if (tl.version === 1) return { ...(tl as Omit<Timeline, "version">), version: TIMELINE_VERSION } as Timeline;
+  return tl as Timeline;
 }
 
 export function createEmptyTimeline(aspect: AspectRatio = "9:16", fps: FrameRate = 30): Timeline {
@@ -157,7 +215,7 @@ export function validateTimeline(tl: unknown): string[] {
   const t = tl as Partial<Timeline> | null;
   if (!t || typeof t !== "object") return ["timeline is not an object"];
   if (t.schema !== TIMELINE_SCHEMA) errs.push(`schema must be "${TIMELINE_SCHEMA}"`);
-  if (t.version !== TIMELINE_VERSION) errs.push(`unsupported version ${String(t.version)} (this app reads ${TIMELINE_VERSION})`);
+  if (t.version !== TIMELINE_VERSION) errs.push(`unsupported version ${String(t.version)} (this app reads ${TIMELINE_VERSION}; migrate older ones with migrateTimeline)`);
   const o = t.output;
   if (!o || !(o.aspect in ASPECTS) || !isNum(o.width) || !isNum(o.height) || ![24, 30, 60].includes(o.fps as number)) errs.push("output must have a valid aspect, size and fps (24/30/60)");
   if (!t.assets || typeof t.assets !== "object") errs.push("assets must be an object");
@@ -174,7 +232,8 @@ export function validateTimeline(tl: unknown): string[] {
       if (!isNum(c.startMs) || c.startMs < 0) errs.push(`${where}: startMs must be ≥ 0`);
       if (!isNum(c.durationMs) || c.durationMs <= 0) errs.push(`${where}: durationMs must be > 0`);
       if (c.assetId && t.assets && !(c.assetId in t.assets)) errs.push(`${where}: unknown asset ${c.assetId}`);
-      if (!c.assetId && !c.text && tr.kind !== "overlay") errs.push(`${where}: needs an asset or text`);
+      if (!c.assetId && !c.text && !c.generator) errs.push(`${where}: needs an asset, text or a generator`);
+      if (c.volume !== undefined && (!isNum(c.volume) || c.volume < 0 || c.volume > 2)) errs.push(`${where}: volume must be 0..2`);
       for (const [prop, kfs] of Object.entries(c.keyframes ?? {})) {
         if (!Array.isArray(kfs) || kfs.some((k) => !isNum(k.t) || k.t < 0 || k.t > 1 || !isNum(k.v))) errs.push(`${where}: keyframes for ${prop} need t in 0..1 and a number v`);
       }

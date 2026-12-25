@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { History, deleteClip, moveClip, replaceMedia, setLook, setMotion, setSpeed, setText, setTransition, splitClip, toggleEffect, trimClip } from "./ops";
+import { History, addAudio, addGenerator, addOverlay, addText, setBox, setTextStyle, moveClipStart, deleteClip, moveClip, removeKeyframe, replaceMedia, setFades, setKeyframe, setLook, setMotion, setSpeed, setText, setTransition, setVolume, splitClip, toggleEffect, trimClip } from "./ops";
 import { adaptTemplate, type AdaptMedia } from "../adapt/adapt";
 import { templateById } from "../templates/library";
 import { ASPECTS, timelineDurationMs, validateTimeline, type Timeline } from "../schema/timeline";
@@ -179,5 +179,60 @@ describe("editing operations", () => {
     expect(h.current).toBe(a);
     h.push(setMotion(a, main(a)[0].id, "none"));
     expect(h.canRedo).toBe(false);
+  });
+});
+
+describe("multitrack operations", () => {
+  it("adds overlay, generator and audio clips on their own tracks, kept within the edit", () => {
+    let tl = base();
+    const total = timelineDurationMs(tl);
+    tl = addOverlay(tl, { id: "pip", kind: "image", name: "pip.jpg", width: 800, height: 800, durationMs: 0, hasAudio: false }, 1000, 2500);
+    tl = addGenerator(tl, "particles", 0, 3000);
+    tl = addAudio(tl, { id: "vo", kind: "audio", name: "voice.m4a", width: 0, height: 0, durationMs: 999_000, hasAudio: true }, 500);
+    expect(validateTimeline(tl)).toEqual([]);
+    expect(tl.tracks.map((t) => t.kind)).toEqual(expect.arrayContaining(["overlay", "audio"]));
+    const audio = tl.tracks.find((t) => t.kind === "audio")!.clips[0];
+    expect(audio.startMs + audio.durationMs).toBeLessThanOrEqual(total);
+    expect(timelineDurationMs({ ...tl, tracks: [tl.tracks[0]] })).toBe(total); // overlays never lengthen the edit
+    tl = setVolume(tl, audio.id, 0.4);
+    tl = setFades(tl, audio.id, 500, 99_999);
+    const a2 = tl.tracks.find((t) => t.kind === "audio")!.clips[0];
+    expect(a2.volume).toBe(0.4);
+    expect(a2.fadeOutMs).toBe(Math.floor(a2.durationMs / 2));
+    expect(validateTimeline(tl)).toEqual([]);
+  });
+
+  it("adds, replaces and removes keyframes", () => {
+    let tl = base();
+    const id = main(tl)[1].id;
+    tl = setKeyframe(tl, id, "rotation", 0.5, 12);
+    tl = setKeyframe(tl, id, "rotation", 0.5, 20);
+    tl = setKeyframe(tl, id, "rotation", 0, 0);
+    expect(main(tl)[1].keyframes.rotation).toEqual([{ t: 0, v: 0, ease: "easeInOut" }, { t: 0.5, v: 20, ease: "easeInOut" }]);
+    tl = removeKeyframe(tl, id, "rotation", 0.5);
+    tl = removeKeyframe(tl, id, "rotation", 0);
+    expect(main(tl)[1].keyframes.rotation).toBeUndefined();
+    expect(validateTimeline(tl)).toEqual([]);
+  });
+});
+
+describe("text, layer box and slide", () => {
+  it("adds a styled text clip, moves a layer box, slides a non-main clip", () => {
+    let tl = base();
+    const total = timelineDurationMs(tl);
+    tl = addText(tl, total - 500, 3000, { content: "Hello", style: "neonCity", animation: "fade", layout: "lowerThird" });
+    const t = tl.tracks.find((x) => x.kind === "text")!.clips.at(-1)!;
+    expect(t.startMs + t.durationMs).toBeLessThanOrEqual(total);
+    tl = setTextStyle(tl, t.id, { font: "Anton", size: 0.1, color: "#ff0", align: "left", outline: "#000", shadow: true, effect: "neon" });
+    expect(tl.tracks.find((x) => x.kind === "text")!.clips.at(-1)!.text!.styleDef).toMatchObject({ font: "Anton", effect: "neon" });
+    tl = addOverlay(tl, { id: "pip", kind: "image", name: "pip.jpg", width: 800, height: 800, durationMs: 0, hasAudio: false }, 0, 1500);
+    const o = tl.tracks.find((x) => x.kind === "overlay")!.clips[0];
+    tl = setBox(tl, o.id, { x: 0.9, y: -1, w: 0.5, h: 0.5 });
+    expect(tl.tracks.find((x) => x.kind === "overlay")!.clips[0].box).toEqual({ x: 0.5, y: 0, w: 0.5, h: 0.5 });
+    tl = moveClipStart(tl, o.id, 99_999);
+    const o2 = tl.tracks.find((x) => x.kind === "overlay")!.clips[0];
+    expect(o2.startMs + o2.durationMs).toBe(total);
+    expect(moveClipStart(tl, main(tl)[0].id, 500)).toBe(tl); // main clips are reordered, not slid
+    expect(validateTimeline(tl)).toEqual([]);
   });
 });

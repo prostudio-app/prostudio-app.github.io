@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { beatGrid, detectBeats } from "./beats";
+import { beatGrid, detectBeats, detectDrops } from "./beats";
 
 const SR = 22050;
 /** A drum-like click track: decaying noise bursts on each beat, plus quiet background noise. */
@@ -38,5 +38,20 @@ describe("beat detection", () => {
 
   it("makes exact grids for generated music", () => {
     expect(beatGrid(120, 2000)).toEqual([0, 500, 1000, 1500, 2000, 2500]);
+  });
+});
+
+describe("beat drops", () => {
+  it("finds where a quiet intro turns loud", () => {
+    const { samples, beats } = clickTrack(120, 20, 0);
+    // first 8 s quiet (x0.2), then full level: the drop is at 8 s
+    for (let i = 0; i < SR * 8; i++) samples[i] *= 0.2;
+    const drops = detectDrops(samples, SR, beats);
+    expect(drops.length).toBeGreaterThanOrEqual(1);
+    expect(Math.abs(drops[0] - 8000)).toBeLessThanOrEqual(500);
+  });
+  it("finds no drop in a steady track", () => {
+    const { samples, beats } = clickTrack(120, 20, 0);
+    expect(detectDrops(samples, SR, beats)).toEqual([]);
   });
 });

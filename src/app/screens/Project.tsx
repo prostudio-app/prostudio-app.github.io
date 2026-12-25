@@ -90,6 +90,17 @@ export function ProjectScreen({ id }: { id: string }) {
     await reload();
   };
 
+  /** Move a photo or clip one place earlier (-1) or later (+1) in the project's list. */
+  const move = async (mediaId: string, by: -1 | 1) => {
+    const list = tiles.map((t) => t.item);
+    const i = list.findIndex((m) => m.id === mediaId), j = i + by;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    const a = list[i], b = list[j];
+    await store.updateMedia({ ...a, order: b.order });
+    await store.updateMedia({ ...b, order: a.order === b.order ? a.order + by : a.order });
+    await reload();
+  };
+
   const remove = async (mediaId: string) => {
     await store.removeMedia(mediaId);
     setOpen(null);
@@ -196,7 +207,11 @@ export function ProjectScreen({ id }: { id: string }) {
                   <dt>Size</dt><dd className="text-fg">{formatBytes(m.bytes)}</dd>
                 </dl>
                 {m.analysis ? <AnalysisView a={m.analysis} kind={m.kind} /> : <p className="mt-2 text-xs text-muted">{analysing?.id === m.id ? "Analysing…" : "Waiting for analysis…"}</p>}
-                <Button kind="danger" className="mt-3 w-full" onClick={() => remove(m.id)}>Remove from project</Button>
+                <div className="mt-3 grid grid-cols-2 gap-2" data-testid="reorder">
+                  <Button className="min-h-10 text-sm" disabled={tiles[0]?.item.id === m.id} onClick={() => move(m.id, -1)}>◀ Earlier</Button>
+                  <Button className="min-h-10 text-sm" disabled={tiles[tiles.length - 1]?.item.id === m.id} onClick={() => move(m.id, 1)}>Later ▶</Button>
+                </div>
+                <Button kind="danger" className="mt-2 w-full" onClick={() => remove(m.id)}>Remove from project</Button>
               </div>
             );
           })()}

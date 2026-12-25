@@ -3,7 +3,7 @@
  "load": 3000,
  "steps": [
   {
-   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"New video\")); if(!b) return 'NO BUTTON New video'; b.click(); return 'clicked New video'; })()"
+   "eval": "(()=>{const b=document.querySelector('[data-testid=new-video]'); if(!b) return 'NO BUTTON New video'; b.click(); return 'clicked New video'; })()"
   },
   {
    "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<60000){ const v=(()=>{ try { return location.hash.startsWith('#/project/') && document.querySelector('[data-testid=media-summary]')?.textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
@@ -35,7 +35,7 @@
   {
    "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<180000){ const v=(()=>{ try { return document.querySelector('[data-testid=media-grid]')?.children.length === 15 && document.querySelector('[data-testid=media-summary]').textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
    "log": "1. uploaded",
-   "expect": "10 photos · 5 videos"
+   "expect": "10 photos \u00b7 5 videos"
   },
   {
    "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<1200000){ const v=(()=>{ try { return !document.querySelector('[data-testid=analysis-status]') && 'analysed'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
@@ -46,10 +46,10 @@
    "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Choose a template\")); if(!b) return 'NO BUTTON Choose a template'; b.click(); return 'clicked Choose a template'; })()"
   },
   {
-   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<20000){ const v=(()=>{ try { return document.querySelectorAll('[data-testid=template-list] li').length === 5 && [...document.querySelectorAll('[data-testid=template-list] button')].every(b => !b.disabled) && 'gallery'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()"
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<20000){ const v=(()=>{ try { return document.querySelectorAll('[data-testid=template-list] li').length === 13 && [...document.querySelectorAll('[data-testid=template-list] button')].every(b => !b.disabled) && 'gallery'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()"
   },
   {
-   "eval": "(()=>{ const card=[...document.querySelectorAll('[data-testid=template-list] li')].find(li=>li.textContent.includes('Cinematic Rise')); card.querySelector('button').click(); return 'Cinematic Rise'; })()"
+   "eval": "(async()=>{ const auto=[...document.querySelectorAll('[data-testid=duration] button')].find(b=>b.textContent.trim()==='Auto'); auto && auto.click(); const inp=document.querySelector('[data-testid=template-search]'); const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set; set.call(inp,'Cinematic Rise'); inp.dispatchEvent(new Event('input',{bubbles:true})); await new Promise(r=>setTimeout(r,500)); const li=document.querySelector('[data-template=cinematic-rise]'); [...li.querySelectorAll('button')].find(b=>b.textContent.includes('Use this')).click(); return 'Cinematic Rise'; })()"
   },
   {
    "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<240000){ const v=(()=>{ try { return document.querySelector('[data-testid=player-canvas]')?.__seek && document.querySelectorAll('[data-testid=scene]').length > 0 && document.querySelector('[data-testid=sound-status]')?.textContent.includes('Built-in') && 'ready'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
@@ -92,7 +92,7 @@
    "wait": 500,
    "eval": "document.querySelector('[data-testid=export-button]').textContent",
    "log": "export button",
-   "expect": "Export 720p · 24 fps"
+   "expect": "Export 720p \u00b7 24 fps"
   },
   {
    "eval": "(()=>{ document.querySelector('[data-testid=export-button]').click(); return 'exporting'; })()"
@@ -100,7 +100,7 @@
   {
    "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<2400000){ const v=(()=>{ try { return document.querySelector('[data-testid=export-result]') && document.querySelector('[data-testid=export-stats]').textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
    "log": "export",
-   "expect": "720×1280 · 24 fps"
+   "expect": "720\u00d71280 \u00b7 24 fps"
   },
   {
    "eval": "(async()=>{\n  const out = []; const ok = (c, m) => out.push((c ? 'OK ' : 'BAD ') + m);\n  const p = await (async()=>{ const db=await new Promise((r)=>{const q=indexedDB.open('prostudio'); q.onsuccess=()=>r(q.result);}); const all=await new Promise((r)=>{const q=db.transaction('projects').objectStore('projects').getAll(); q.onsuccess=()=>r(q.result);}); db.close(); return all[0]; })(), tl = p.timeline, dur = tl.tracks[0].clips.reduce((a, c) => Math.max(a, c.startMs + c.durationMs), 0);\n  const v = document.querySelector('[data-testid=export-video]'); if (v.readyState < 1) await new Promise(r => v.onloadedmetadata = r);\n  ok(Math.abs(v.duration * 1000 - dur) < 250 && v.videoWidth === 720, '11. exported MP4: ' + v.videoWidth + 'x' + v.videoHeight + ', ' + v.duration.toFixed(2) + ' s (edit ' + (dur / 1000).toFixed(2) + ' s)');\n  const c = document.querySelector('[data-testid=player-canvas]'); const diffs = [];\n  for (const f of [0.1, 0.3, 0.5, 0.7, 0.9]) {\n    const n = Math.round(dur * f / 1000 * 24), ms = n * 1000 / 24;\n    await c.__seek(ms); const a = __blocks(c, c.width, c.height);\n    v.currentTime = (ms + 1000 / 48) / 1000; await new Promise(r => v.onseeked = r); const b = __blocks(v, v.videoWidth, v.videoHeight);\n    diffs.push(__diff(a, b));\n  }\n  ok(Math.max(...diffs) < 12, '12. export matches preview (block average, 5 points): ' + diffs.map(d => d.toFixed(1)).join(', ') + ' / 255');\n  return (out.every(s => s.startsWith('OK')) ? 'ALL OK | ' : 'SOME BAD | ') + out.join(' | ');\n})()",

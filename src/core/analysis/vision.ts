@@ -3,13 +3,13 @@
  * The engine (wasm) and the two models are served by this site (public/mediapipe, public/models),
  * loaded only when analysis first needs them, then reused.
  */
-import { FaceDetector, FilesetResolver, ObjectDetector } from "@mediapipe/tasks-vision";
+import { FaceDetector, FilesetResolver, ImageSegmenter, ObjectDetector } from "@mediapipe/tasks-vision";
 
 export interface Box { x: number; y: number; w: number; h: number; score: number }
 export interface Detected { label: string; score: number; box: Box }
 export interface VisionResult { faces: Box[]; objects: Detected[] }
 
-interface Detectors { face: FaceDetector; objects: ObjectDetector; delegate: "GPU" | "CPU" }
+interface Detectors { face: FaceDetector; objects: ObjectDetector; segmenter: ImageSegmenter | null; delegate: "GPU" | "CPU" }
 let loading: Promise<Detectors> | null = null;
 
 // where the site's files live; a background worker is told this, since its own location differs
@@ -51,7 +51,12 @@ async function load(delegate: "GPU" | "CPU"): Promise<Detectors> {
     baseOptions: { modelAssetPath: `${base()}/models/efficientdet_lite0.tflite`, delegate },
     runningMode: "IMAGE", scoreThreshold: 0.5, maxResults: 6,
   });
-  return { face, objects, delegate };
+  // subject cut-out (DeepLab v3, 21 classes; class 0 = background). Optional: analysis works without it
+  const segmenter = await ImageSegmenter.createFromOptions(files, {
+    baseOptions: { modelAssetPath: `${base()}/models/deeplab_v3.tflite`, delegate },
+    runningMode: "IMAGE", outputConfidenceMasks: true, outputCategoryMask: false,
+  }).catch(() => null);
+  return { face, objects, segmenter, delegate };
 }
 
 /** Load once; the phone's GPU is faster, the CPU works everywhere. */
@@ -79,4 +84,36 @@ export async function detect(image: HTMLCanvasElement | OffscreenCanvas | ImageB
 /** Which engine runs the models (for diagnostics), or null before first use. */
 export async function visionBackend(): Promise<string | null> {
   return loading ? (await loading).delegate : null;
+}
+
+export interface SubjectMask { w: number; h: number; data: Uint8Array; coverage: number }
+
+/**
+ * Soft subject mask (0 = background, 255 = subject) at about `long` pixels on the long edge, or null
+ * when the picture has no clear subject (pure scenery) or segmentation isn't available.
+ */
+export async function segmentSubject(image: HTMLCanvasElement | OffscreenCanvas, long = 128): Promise<SubjectMask | null> {
+  const d = await detectors();
+  if (!d.segmenter) return null;
+  const res = d.segmenter.segment(image as unknown as HTMLCanvasElement);
+  try {
+    const bg = res.confidenceMasks?.[0];
+    if (!bg) return null;
+    const w0 = bg.width, h0 = bg.height, conf = bg.getAsFloat32Array();
+    const k = Math.min(1, long / Math.max(w0, h0));
+    const w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+    const data = new Uint8Array(w * h);
+    let fg = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const sx = Math.min(w0 - 1, Math.floor(x / k)), sy = Math.min(h0 - 1, Math.floor(y / k));
+      const v = Math.round((1 - conf[sy * w0 + sx]) * 255);
+      data[y * w + x] = v;
+      if (v > 127) fg++;
+    }
+    const coverage = fg / (w * h);
+    // a "subject" covering almost nothing or almost everything isn't a usable cut-out
+    return coverage > 0.03 && coverage < 0.85 ? { w, h, data, coverage } : null;
+  } finally {
+    res.close?.();
+  }
 }
