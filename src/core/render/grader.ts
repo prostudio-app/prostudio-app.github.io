@@ -2,9 +2,15 @@
 // WebGPU when the device has it, WebGL2 otherwise; both backends use the same maths,
 // so a look is identical in the live preview and in the exported file.
 
-export const DEFAULTS = Object.freeze({ exposure: 0, contrast: 0, saturation: 0, warmth: 0, tint: 0, fade: 0, vignette: 0 });
+export interface GradeSettings { exposure: number; contrast: number; saturation: number; warmth: number; tint: number; fade: number; vignette: number }
+export type GradeKey = keyof GradeSettings;
+export const DEFAULTS: Readonly<GradeSettings> = Object.freeze({ exposure: 0, contrast: 0, saturation: 0, warmth: 0, tint: 0, fade: 0, vignette: 0 });
 
-export const PRESETS = Object.freeze({
+/** A source the GPU can draw: a playing video, a decoded frame, a picture or a canvas. */
+export type FrameSource = HTMLVideoElement | VideoFrame | ImageBitmap | HTMLCanvasElement | OffscreenCanvas;
+export interface Grader { readonly name: string; render(source: FrameSource, settings: Partial<GradeSettings>): void; destroy(): void }
+
+export const PRESETS: Readonly<Record<string, Partial<GradeSettings>>> = Object.freeze({
   Original: {},
   Golden: { exposure: 0.1, contrast: 0.12, saturation: 0.15, warmth: 0.55, vignette: 0.25 },
   Cinema: { contrast: 0.25, saturation: -0.1, warmth: 0.15, tint: -0.1, fade: 0.15, vignette: 0.45 },
@@ -15,11 +21,11 @@ export const PRESETS = Object.freeze({
 });
 
 // Slider ranges shown in the UI: [min, max] per setting.
-export const RANGES = Object.freeze({
+export const RANGES: Readonly<Record<GradeKey, readonly [number, number]>> = Object.freeze({
   exposure: [-1, 1], contrast: [-0.6, 0.6], saturation: [-1, 1], warmth: [-1, 1], tint: [-1, 1], fade: [0, 1], vignette: [0, 1],
 });
 
-const toArray = (s) => {
+const toArray = (s: Partial<GradeSettings>) => {
   const v = { ...DEFAULTS, ...s };
   return new Float32Array([v.exposure, v.contrast, v.saturation, v.warmth, v.tint, v.fade, v.vignette, 0]);
 };
@@ -27,7 +33,7 @@ const toArray = (s) => {
 // ---- shared colour maths, written once per shading language -------------------------
 // the texture binding has two forms: a zero-copy external texture (fast path) or a plain
 // 2D texture the frame is copied into (works on every WebGPU device)
-const wgsl = (external) => /* wgsl */ `
+const wgsl = (external: boolean) => /* wgsl */ `
 struct U { a: vec4f, b: vec4f };
 @group(0) @binding(0) var samp: sampler;
 @group(0) @binding(1) var tex: ${external ? "texture_external" : "texture_2d<f32>"};
@@ -82,8 +88,8 @@ void main() {
 
 // ---- WebGPU backend --------------------------------------------------------------------
 // one GPU device for the whole app: asking for a new one each time can fail on some devices
-let devicePromise = null;
-function getDevice() {
+let devicePromise: Promise<GPUDevice | null> | null = null;
+function getDevice(): Promise<GPUDevice | null> {
   if (!devicePromise) {
     devicePromise = (async () => {
       if (!navigator.gpu) return null;
@@ -97,14 +103,14 @@ function getDevice() {
   return devicePromise;
 }
 
-async function makeWebGPU(canvas) {
+async function makeWebGPU(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<Grader | null> {
   const device = await getDevice();
   if (!device) return null;
   const ctx = canvas.getContext("webgpu");
   if (!ctx) return null;
   const format = navigator.gpu.getPreferredCanvasFormat();
   ctx.configure({ device, format, alphaMode: "opaque" });
-  const makePipeline = (external) => {
+  const makePipeline = (external: boolean) => {
     const module = device.createShaderModule({ code: wgsl(external) });
     return device.createRenderPipeline({
       layout: "auto",
@@ -116,17 +122,22 @@ async function makeWebGPU(canvas) {
   const pipelines = { ext: makePipeline(true), copy: makePipeline(false) };
   const sampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
   const ubuf = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  let useExternal = true, copyTex = null;
-  const sizeOf = (src) => [src.displayWidth || src.videoWidth || src.width, src.displayHeight || src.videoHeight || src.height];
+  let useExternal = true;
+  let copyTex: GPUTexture | null = null;
+  const sizeOf = (src: FrameSource): [number, number] => {
+    if (src instanceof VideoFrame) return [src.displayWidth, src.displayHeight];
+    if (typeof HTMLVideoElement !== "undefined" && src instanceof HTMLVideoElement) return [src.videoWidth, src.videoHeight];
+    return [(src as ImageBitmap).width, (src as ImageBitmap).height];
+  };
 
-  const bindFor = (source) => {
+  const bindFor = (source: FrameSource): [GPURenderPipeline, GPUExternalTexture | GPUTextureView] => {
     if (useExternal) {
       try {
-        const ext = device.importExternalTexture({ source });
+        const ext = device.importExternalTexture({ source: source as HTMLVideoElement | VideoFrame });
         return [pipelines.ext, ext];
       } catch (e) {
         useExternal = false; // this device can't share video frames with the GPU: copy them from now on
-        console.info("WebGPU: switching to copy mode:", e.message);
+        console.info("WebGPU: switching to copy mode:", (e as Error).message);
       }
     }
     const [w, h] = sizeOf(source);
@@ -141,7 +152,7 @@ async function makeWebGPU(canvas) {
 
   return {
     get name() { return useExternal ? "WebGPU" : "WebGPU (copy)"; },
-    render(source, settings) {
+    render(source: FrameSource, settings: Partial<GradeSettings>) {
       device.queue.writeBuffer(ubuf, 0, toArray(settings));
       const [pipeline, texRes] = bindFor(source);
       const bind = device.createBindGroup({
@@ -164,19 +175,19 @@ async function makeWebGPU(canvas) {
 
 // Draw a known colour through the backend and read it back. Some devices report WebGPU but
 // can't hand its picture to the video encoder; those must use WebGL2 or exports come out black.
-async function passesSelfTest(make) {
+async function passesSelfTest(make: (c: OffscreenCanvas) => Promise<Grader | null>): Promise<boolean> {
   const src = new OffscreenCanvas(16, 16);
   const s2d = src.getContext("2d");
-  s2d.fillStyle = "rgb(200,100,50)";
-  s2d.fillRect(0, 0, 16, 16);
+  s2d!.fillStyle = "rgb(200,100,50)";
+  s2d!.fillRect(0, 0, 16, 16);
   const cv = new OffscreenCanvas(16, 16);
-  let g = null;
+  let g: Grader | null = null;
   try {
     g = await make(cv);
     if (!g) return false;
     g.render(src, DEFAULTS);
     const bmp = cv.transferToImageBitmap();
-    const t = new OffscreenCanvas(16, 16).getContext("2d");
+    const t = new OffscreenCanvas(16, 16).getContext("2d")!;
     t.drawImage(bmp, 0, 0);
     bmp.close();
     const [r, gr, b] = t.getImageData(8, 8, 1, 1).data;
@@ -187,29 +198,29 @@ async function passesSelfTest(make) {
     g?.destroy();
   }
 }
-let webgpuOk = null; // self-test result, cached for the session
+let webgpuOk: boolean | null = null; // self-test result, cached for the session
 
 // ---- WebGL2 backend --------------------------------------------------------------------
-async function makeWebGL2(canvas) {
+async function makeWebGL2(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<Grader | null> {
   // right after WebGPU work the GPU can refuse a new WebGL2 context for a moment: retry briefly
-  let gl = null;
+  let gl: WebGL2RenderingContext | null = null;
   for (let i = 0; i < 8 && !gl; i++) {
-    gl = canvas.getContext("webgl2", { preserveDrawingBuffer: true, premultipliedAlpha: false });
+    gl = canvas.getContext("webgl2", { preserveDrawingBuffer: true, premultipliedAlpha: false }) as WebGL2RenderingContext | null;
     if (!gl) await new Promise((r) => setTimeout(r, 120));
   }
   if (!gl) return null;
-  const sh = (type, src) => {
-    const s = gl.createShader(type);
-    gl.shaderSource(s, src);
-    gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  const sh = (type: number, src: string) => {
+    const s = gl!.createShader(type)!;
+    gl!.shaderSource(s, src);
+    gl!.compileShader(s);
+    if (!gl!.getShaderParameter(s, gl!.COMPILE_STATUS)) throw new Error(gl!.getShaderInfoLog(s) ?? "shader error");
     return s;
   };
   const prog = gl.createProgram();
   gl.attachShader(prog, sh(gl.VERTEX_SHADER, GLSL_VS));
   gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, GLSL_FS));
   gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) ?? "link error");
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
@@ -219,11 +230,11 @@ async function makeWebGL2(canvas) {
   gl.bindVertexArray(gl.createVertexArray());
   return {
     name: "WebGL2",
-    render(source, settings) {
+    render(source: FrameSource, settings: Partial<GradeSettings>) {
       const a = toArray(settings);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source as TexImageSource);
       gl.uniform4f(ua, a[0], a[1], a[2], a[3]);
       gl.uniform4f(ub, a[4], a[5], a[6], a[7]);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -236,7 +247,7 @@ async function makeWebGL2(canvas) {
  * Create a grader on `canvas`. `prefer` = "auto" | "webgpu" | "webgl2".
  * Returns { name, render(source, settings), destroy() } or throws if neither backend works.
  */
-export async function createGrader(canvas, prefer = "auto") {
+export async function createGrader(canvas: HTMLCanvasElement | OffscreenCanvas, prefer: "auto" | "webgpu" | "webgl2" = "auto"): Promise<Grader> {
   if (prefer !== "webgl2") {
     if (webgpuOk === null) webgpuOk = await passesSelfTest(makeWebGPU);
     if (webgpuOk) {

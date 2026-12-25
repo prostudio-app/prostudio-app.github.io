@@ -1,0 +1,102 @@
+{
+ "url": "http://127.0.0.1:8766/#/",
+ "load": 3000,
+ "steps": [
+  {
+   "wait": 500,
+   "shot": "p1_home_empty"
+  },
+  {
+   "eval": "document.body.innerText.includes('No projects yet') ? 'empty state shown' : 'MISSING empty state'",
+   "log": "home empty",
+   "expect": "empty state shown"
+  },
+  {
+   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"New video\")); if(!b) return 'NO BUTTON New video'; b.click(); return 'clicked New video'; })()",
+   "log": "new"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<60000){ const v=(()=>{ try { return location.hash.startsWith('#/project/') && document.querySelector(\"[data-testid=media-summary]\")?.textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,300)); } return 'TIMEOUT'; })()",
+   "log": "project opened",
+   "expect": "0 photos · 0 videos"
+  },
+  {
+   "files": {
+    "selector": "#add-media",
+    "paths": [
+     "${MEDIA}/portrait.mp4",
+     "${MEDIA}/rotated.mp4",
+     "${MEDIA}/photo_land.jpg",
+     "${MEDIA}/photo_port.jpg",
+     "${MEDIA}/broken.mp4"
+    ]
+   }
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<90000){ const v=(()=>{ try { return !document.body.innerText.includes('Reading') && document.querySelector(\"[data-testid=media-grid]\")?.children.length === 4 && document.querySelector(\"[data-testid=media-summary]\").textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,300)); } return 'TIMEOUT'; })()",
+   "log": "after import",
+   "expect": "2 photos · 2 videos · 0:18"
+  },
+  {
+   "eval": "document.querySelector(\"[data-testid=problems]\")?.textContent ?? 'NO PROBLEMS LIST'",
+   "log": "broken file message",
+   "expect": "broken.mp4: can't be read on this device"
+  },
+  {
+   "eval": "[...document.querySelectorAll('[data-testid=media-grid] img')].filter(i=>i.naturalWidth>0).length + ' thumbnails decoded'",
+   "log": "thumbnails",
+   "expect": "^4 thumbnails"
+  },
+  {
+   "wait": 300,
+   "shot": "p1_project_media"
+  },
+  {
+   "eval": "(async()=>{ document.querySelectorAll('[data-testid=media-grid] button')[1].click(); await new Promise(r=>setTimeout(r,300)); return document.querySelector(\"[data-testid=media-details]\").innerText.replace(/\\n/g,' | '); })()",
+   "log": "rotated clip details",
+   "expect": "Portrait · 1080×1920.*turned (90|270)°"
+  },
+  {
+   "eval": "(async()=>{ document.querySelectorAll('[data-testid=media-grid] button')[0].click(); await new Promise(r=>setTimeout(r,300)); return document.querySelector(\"[data-testid=media-details]\").innerText.replace(/\\n/g,' | '); })()",
+   "log": "portrait clip details",
+   "expect": "Portrait · 1080×1920 \\| Length \\| 0:12 · 30 fps \\| Sound \\| Yes"
+  },
+  {
+   "eval": "(async()=>{ document.querySelectorAll('[data-testid=media-grid] button')[2].click(); await new Promise(r=>setTimeout(r,300)); return document.querySelector(\"[data-testid=media-details]\").innerText.replace(/\\n/g,' | '); })()",
+   "log": "photo details",
+   "expect": "Landscape · 4032×3024"
+  },
+  {
+   "wait": 200,
+   "shot": "p1_details"
+  },
+  {
+   "eval": "(async()=>{ [...document.querySelectorAll('[role=radio]')].find(b=>b.textContent.includes('16:9')).click(); await new Promise(r=>setTimeout(r,500)); location.reload(); return 'reloading'; })()"
+  },
+  {
+   "wait": 3000,
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<60000){ const v=(()=>{ try { return document.querySelector(\"[data-testid=media-grid]\")?.children.length === 4 && [...document.querySelectorAll('[role=radio]')].find(b=>b.getAttribute('aria-checked')==='true').textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,300)); } return 'TIMEOUT'; })()",
+   "log": "after reload (format kept, media kept)",
+   "expect": "^16:9"
+  },
+  {
+   "eval": "(async()=>{ document.querySelectorAll('[data-testid=media-grid] button')[3].click(); await new Promise(r=>setTimeout(r,300)); (()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Remove from project\")); if(!b) return 'NO BUTTON Remove from project'; b.click(); return 'clicked Remove from project'; })(); await new Promise(r=>setTimeout(r,800)); return document.querySelector(\"[data-testid=media-summary]\").textContent; })()",
+   "log": "after removing a photo",
+   "expect": "1 photo · 2 videos"
+  },
+  {
+   "eval": "(async()=>{ location.hash='#/'; await new Promise(r=>setTimeout(r,1500)); return document.querySelector(\"[data-testid=project-list]\")?.innerText.replace(/\\n/g,' | ') ?? 'NO LIST'; })()",
+   "log": "home list",
+   "expect": "3 items · 16:9"
+  },
+  {
+   "eval": "document.documentElement.scrollWidth + ' page width'",
+   "log": "fits phone",
+   "expect": "^390 "
+  },
+  {
+   "wait": 500,
+   "shot": "p1_home_list"
+  }
+ ]
+}

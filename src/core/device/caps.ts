@@ -1,16 +1,19 @@
 // Phase 0: what can this phone/browser do? Every check is a real feature probe, not a
 // user-agent guess. Each row: { key, label, ok: true | false | null (info only), detail }.
 
-const row = (key, label, ok, detail = "") => ({ key, label, ok, detail });
+export interface CapRow { key: string; label: string; ok: boolean | null; detail: string }
+const row = (key: string, label: string, ok: boolean | null, detail = ""): CapRow => ({ key, label, ok, detail });
+type NavExtras = Navigator & { deviceMemory?: number; standalone?: boolean };
+const nav = navigator as NavExtras;
 
-async function videoEncode(codec, width, height, bitrate) {
+async function videoEncode(codec: string, width: number, height: number, bitrate: number): Promise<boolean> {
   if (!("VideoEncoder" in window)) return false;
   try {
     const r = await VideoEncoder.isConfigSupported({ codec, width, height, bitrate, framerate: 30 });
     return !!r.supported;
   } catch { return false; }
 }
-async function videoDecode(codec, width, height) {
+async function videoDecode(codec: string, width: number, height: number): Promise<boolean> {
   if (!("VideoDecoder" in window)) return false;
   try {
     const r = await VideoDecoder.isConfigSupported({ codec, codedWidth: width, codedHeight: height });
@@ -18,13 +21,13 @@ async function videoDecode(codec, width, height) {
   } catch { return false; }
 }
 
-export async function detectCaps() {
-  const out = [];
+export async function detectCaps(): Promise<CapRow[]> {
+  const out: CapRow[] = [];
   const ua = navigator.userAgent;
   out.push(row("device", "Browser", null, ua));
   out.push(row("screen", "Screen", null, `${screen.width}×${screen.height} at ${devicePixelRatio}× pixel density`));
   out.push(row("cpu", "CPU cores", null, String(navigator.hardwareConcurrency || "unknown")));
-  if (navigator.deviceMemory) out.push(row("ram", "Memory (approx.)", null, `${navigator.deviceMemory} GB`));
+  if (nav.deviceMemory) out.push(row("ram", "Memory (approx.)", null, `${nav.deviceMemory} GB`));
 
   // GPU
   let gpu = false, gpuDetail = "not available (iOS 26 + newer iPhone needed)";
@@ -39,7 +42,7 @@ export async function detectCaps() {
         gpuDetail = [i.vendor, i.architecture, i.description].filter(Boolean).join(" · ") || "available";
         gpuDetail += ` · max texture ${a.limits.maxTextureDimension2D}px`;
       } else gpuDetail = "present but no GPU adapter";
-    } catch (e) { gpuDetail = "error: " + e.message; }
+    } catch (e) { gpuDetail = "error: " + (e as Error).message; }
   }
   out.push(row("webgpu", "WebGPU (fast GPU effects)", gpu, gpuDetail));
   {
@@ -73,11 +76,11 @@ export async function detectCaps() {
   if (navigator.storage?.estimate) {
     try {
       const e = await navigator.storage.estimate();
-      out.push(row("quota", "Storage the app may use", null, `${(e.quota / 1e9).toFixed(1)} GB`));
+      out.push(row("quota", "Storage the app may use", null, `${((e.quota ?? 0) / 1e9).toFixed(1)} GB`));
     } catch { /* estimate is optional */ }
   }
   out.push(row("offline", "Works offline (service worker)", "serviceWorker" in navigator));
-  out.push(row("installed", "Opened from home screen", null, (matchMedia("(display-mode: standalone)").matches || navigator.standalone) ? "yes" : "no (opened in the browser)"));
+  out.push(row("installed", "Opened from home screen", null, (matchMedia("(display-mode: standalone)").matches || nav.standalone) ? "yes" : "no (opened in the browser)"));
 
   // Future AI features
   out.push(row("offscreen", "Background rendering (OffscreenCanvas)", typeof OffscreenCanvas !== "undefined"));
@@ -87,8 +90,8 @@ export async function detectCaps() {
   return out;
 }
 
-export function capsReport(rows, extra = []) {
-  const mark = (ok) => (ok === null ? "•" : ok ? "✅" : "❌");
+export function capsReport(rows: CapRow[], extra: string[] = []): string {
+  const mark = (ok: boolean | null) => (ok === null ? "•" : ok ? "✅" : "❌");
   return ["Pro Studio · phase 0 report", new Date().toISOString(), ""]
     .concat(rows.map((r) => `${mark(r.ok)} ${r.label}${r.detail ? ": " + r.detail : ""}`))
     .concat(extra.length ? ["", ...extra] : [])
