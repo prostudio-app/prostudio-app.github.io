@@ -32,7 +32,7 @@ export const STYLES: Record<string, TextStyle> = {
   script: { font: "Pacifico", size: 0.085, color: "#ffffff", shadow: true },
   headline: { font: "Bebas Neue", size: 0.13, color: "#ffffff", shadow: true, letterSpacing: 0.04 },
   impact: { font: "Anton", size: 0.11, color: "#ffffff", uppercase: true, outline: "#000000" },
-  cinematic: { font: "Playfair Display", size: 0.07, color: "#f5e6c8", letterSpacing: 0.12, uppercase: true },
+  cinematic: { font: "Playfair Display", size: 0.085, color: "#fff4dc", letterSpacing: 0.1, uppercase: true, shadow: true },
   neonCity: { font: "Orbitron", size: 0.075, color: "#7df9ff", effect: "neon" },
   neonPink: { font: "Pacifico", size: 0.09, color: "#ff5cd6", effect: "neon" },
   glowSoft: { font: "Manrope", size: 0.075, color: "#ffffff", effect: "glow" },
@@ -101,7 +101,9 @@ type G = OffscreenCanvasRenderingContext2D;
 export function resolveStyle(spec: NonNullable<Clip["text"]>): Required<Pick<TextStyle, "font" | "size" | "color">> & TextStyle {
   const base = STYLES[spec.style] ?? STYLES.bold;
   const s = { ...base, ...spec.styleDef };
-  return { ...s, font: s.font ?? "Manrope", size: s.size ?? 0.08, color: s.color ?? "#ffffff" };
+  // text without its own background gets a soft dark shadow unless the user turned it off: it has to
+  // read over any photo, bright or busy
+  return { ...s, font: s.font ?? "Manrope", size: s.size ?? 0.08, color: s.color ?? "#ffffff", shadow: s.shadow ?? !s.background };
 }
 
 const fontString = (s: TextStyle, px: number) => {
@@ -210,6 +212,15 @@ export function drawText(g: G, clip: Clip, local: number, W: number, H: number, 
     g.beginPath(); g.moveTo(-px * 0.4, blockH / 2 + px * 0.35); g.lineTo(-px * 1.2, blockH / 2 + px * 1.3); g.lineTo(px * 0.3, blockH / 2 + px * 0.35); g.closePath(); g.fill();
     g.restore();
     if (!spec.styleDef?.color) s.color = "#111111";
+  } else if (!s.background && anim.special !== "block") {
+    // a soft dark band behind free-standing text (titles, subtitles, social titles): keeps it readable
+    // on bright or busy pictures without a visible box
+    const e = Math.min(1, local / 0.2) * exit;
+    const mid = cy + blockH / 2 - lh / 2, half = blockH / 2 + px * 1.3;
+    const band = g.createLinearGradient(0, mid - half, 0, mid + half);
+    band.addColorStop(0, "rgba(0,0,0,0)"); band.addColorStop(0.5, `rgba(0,0,0,${0.38 * e})`); band.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = band;
+    g.fillRect(0, mid - half, W, half * 2);
   } else if (s.background && anim.special !== "block") {
     const e = Math.min(1, local / 0.15) * exit;
     g.globalAlpha = e;
@@ -217,7 +228,7 @@ export function drawText(g: G, clip: Clip, local: number, W: number, H: number, 
     for (let i = 0; i < lines.length; i++) { const w = lineW(lines[i]); roundRect(g, startX(w) - px * 0.35, cy + i * lh - lh * 0.55, w + px * 0.7, lh * 1.1, px * 0.22); g.fill(); }
     g.globalAlpha = 1;
   }
-  if (s.shadow && !s.effect) { g.shadowColor = "rgba(0,0,0,0.55)"; g.shadowBlur = px * 0.22; g.shadowOffsetY = px * 0.04; }
+  if (s.shadow && s.effect !== "neon" && s.effect !== "glow") { g.shadowColor = "rgba(0,0,0,0.65)"; g.shadowBlur = px * 0.28; g.shadowOffsetY = px * 0.05; }
 
   // split into animated units
   let unitIndex = 0;
