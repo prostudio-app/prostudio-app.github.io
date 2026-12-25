@@ -1,0 +1,77 @@
+{
+ "url": "http://127.0.0.1:8766/index.html",
+ "load": 5000,
+ "steps": [
+  {
+   "wait": 1500,
+   "eval": "[...document.querySelectorAll('#caps li')].map(li=>li.innerText.replace(/\\n/g,' \u2014 ')).join('\\n')",
+   "log": "caps"
+  },
+  {
+   "shot": "p1_caps"
+  },
+  {
+   "files": {
+    "selector": "#pick",
+    "paths": [
+     "${MEDIA}/portrait.mp4"
+    ]
+   }
+  },
+  {
+   "wait": 4000,
+   "eval": "document.getElementById('engine').textContent + ' | fps ' + document.getElementById('fps').textContent + ' | canvas ' + document.getElementById('view').width + 'x' + document.getElementById('view').height",
+   "log": "preview"
+  },
+  {
+   "eval": "document.querySelectorAll('#presets .chip')[1].click(); 'golden'"
+  },
+  {
+   "wait": 1500,
+   "eval": "document.getElementById('sec-live').scrollIntoView(); 'scrolled'"
+  },
+  {
+   "wait": 800,
+   "shot": "p2_live"
+  },
+  {
+   "eval": "(async()=>{ document.getElementById('export').click(); const t0=Date.now(); while(Date.now()-t0<150000){ await new Promise(r=>setTimeout(r,1000)); if(!document.getElementById('result').hidden || !document.getElementById('err').hidden) break; } return document.getElementById('err').hidden ? [...document.querySelectorAll('#stats li')].map(l=>l.innerText.replace(/\\n/g,' ')).join(' | ') : document.getElementById('err').textContent })()",
+   "log": "export portrait",
+   "expect": "export speed"
+  },
+  {
+   "eval": "document.getElementById('sec-export').scrollIntoView(); 'ok'"
+  },
+  {
+   "wait": 1500,
+   "eval": "(async()=>{const v=document.getElementById('outVideo'); v.currentTime=1; await new Promise(r=>v.onseeked=r); const c=document.createElement('canvas'); c.width=108; c.height=192; const x=c.getContext('2d'); x.drawImage(v,0,0,108,192); const d=x.getImageData(0,0,108,192).data; let s=0; for(let i=0;i<d.length;i+=4) s+=d[i]+d[i+1]+d[i+2]; return 'output video plays: '+v.videoWidth+'x'+v.videoHeight+' duration '+v.duration.toFixed(2)+'s, avg brightness '+(s/(d.length/4)/3).toFixed(1)})()",
+   "log": "output check",
+   "expect": "1080x1920 duration 10.0\\ds, avg brightness [1-9]"
+  },
+  {
+   "shot": "p3_export"
+  },
+  {
+   "files": {
+    "selector": "#pick",
+    "paths": [
+     "${MEDIA}/rotated.mp4"
+    ]
+   }
+  },
+  {
+   "wait": 3000,
+   "eval": "'preview canvas ' + document.getElementById('view').width + 'x' + document.getElementById('view').height",
+   "log": "rotated preview"
+  },
+  {
+   "eval": "(async()=>{ document.getElementById('export').click(); const t0=Date.now(); while(Date.now()-t0<120000){ await new Promise(r=>setTimeout(r,1000)); if(document.getElementById('export').textContent.startsWith('Export 10')) break; } await new Promise(r=>setTimeout(r,1500)); const v=document.getElementById('outVideo'); return document.getElementById('err').hidden ? 'rotated export -> '+v.videoWidth+'x'+v.videoHeight+' | '+[...document.querySelectorAll('#stats li')].map(l=>l.innerText.replace(/\\n/g,' ')).join(' | ') : document.getElementById('err').textContent })()",
+   "log": "export rotated",
+   "expect": "rotated export -> 1080x1920"
+  },
+  {
+   "eval": "(async()=>{ document.getElementById('copy').click(); await new Promise(r=>setTimeout(r,500)); return document.getElementById('report').textContent.split('\\n').slice(-4).join(' / ') })()",
+   "log": "report tail"
+  }
+ ]
+}
