@@ -42,6 +42,8 @@ export interface AdaptOptions {
   targetDurationMs?: number;
   /** big moments in the music (ms): the cut nearest each one gets an impactful transition */
   dropsMs?: number[];
+  /** lines for caption/chapter text slots (generated ideas, editable) */
+  captions?: string[];
 }
 
 /** What the engine decided for one scene, for the storyboard and for tests. */
@@ -245,9 +247,11 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
   // a chosen length is hit exactly: the closing scene runs to the very end
   if (target !== undefined) bounds[bounds.length - 1] = Math.max(bounds[bounds.length - 2] + 300, target);
   const total = bounds[bounds.length - 1];
+  // with a palette, every cut gets a transition: half a beat into fast scenes, ~0.75 beat otherwise
+  const transBeats = (ins: Instance) => ins.def.transitionIn?.beats ?? (t.transitionPalette ? (ins.def.beats <= 2 ? 0.5 : 0.75) : 0);
   const halfT = instances.map((ins, k) => {
-    if (k === 0 || !ins.def.transitionIn) return 0;
-    const want = Math.round((beatTime(ins.def.transitionIn.beats) - beatTime(0)) / 2);
+    if (k === 0 || !transBeats(ins)) return 0;
+    const want = Math.round((beatTime(transBeats(ins)) - beatTime(0)) / 2);
     // never longer than a third of either neighbouring scene (short scenes in short edits)
     return Math.max(0, Math.min(want, Math.floor((bounds[k] - bounds[k - 1]) / 3), Math.floor((bounds[k + 1] - bounds[k]) / 3)));
   });
@@ -328,20 +332,21 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
     const clip: Clip = {
       id: `c${k + 1}`, assetId: m.id, startMs, durationMs, source: { inMs, speed }, fit: "cover", focal,
       keyframes: structuredClone(MOTIONS[motion] ?? {}),
-      effects: [...shared, ...(ins.def.effects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) }))],
+      effects: [...shared, ...(ins.def.effects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) })),
+        ...(m.kind === "image" ? (t.imageEffects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) })) : [])],
       sceneId: ins.instanceId,
     };
     main.clips.push(clip);
     let transitionIn: ScenePlan["transitionIn"];
-    if (k > 0 && ins.def.transitionIn && halfT[k] > 0) {
-      let type = t.transitionPalette ? pickTransition(t.transitionPalette, ins.def, main.clips[k - 1], clip, m, assigned[k - 1]!, usedTransitions, seed, k) : ins.def.transitionIn.type;
+    if (k > 0 && (ins.def.transitionIn || t.transitionPalette) && halfT[k] > 0) {
+      let type = t.transitionPalette ? pickTransition(t.transitionPalette, ins.def, main.clips[k - 1], clip, m, assigned[k - 1]!, usedTransitions, seed, k) : ins.def.transitionIn!.type;
       // on a beat drop: the biggest transition the template has (speed ramp or flash first)
       if (dropCuts.has(k)) {
         const impact = t.transitionPalette?.impact ?? [];
         type = ["velocity", "flash", "cinematicZoom", "zoomPunch"].find((x) => impact.includes(x) && x !== usedTransitions[usedTransitions.length - 1]) ?? (usedTransitions[usedTransitions.length - 1] === "flash" ? "zoomPunch" : "flash");
       }
       usedTransitions.push(type);
-      const params = { ...withDefaults(type, type === ins.def.transitionIn.type ? ins.def.transitionIn.params : {}) };
+      const params = { ...withDefaults(type, type === ins.def.transitionIn?.type ? ins.def.transitionIn.params : {}) };
       // swipes and speed ramps follow the outgoing shot's camera move
       if ("direction" in params) params.direction = directionOf(main.clips[k - 1]) ?? params.direction;
       const x: Transition = {
@@ -357,20 +362,36 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
     });
   });
 
-  // ---- text: title over the opener, outro over the closer
+  // ---- text: title over the opener, outro over the closer, captions/chapters over marked scenes
   const texts: Clip[] = [];
+  let capIdx = 0;
+  const captions = (opts.captions ?? []).filter((c) => c.trim());
   instances.forEach((ins, k) => {
-    if (!ins.def.text) return;
-    const content = ins.def.text.slot === "title" ? opts.title : ins.def.text.slot === "outro" ? opts.outro : undefined;
+    const td = ins.def.text;
+    if (!td) return;
+    const content = td.slot === "title" ? opts.title : td.slot === "outro" ? opts.outro
+      : (td.slot === "caption" || td.slot === "chapter") && captions.length ? captions[capIdx++ % captions.length] : undefined;
     if (!content?.trim()) return;
-    const s = bounds[k] + Math.round(beatMs * 0.5), e = bounds[k + 1] - Math.round(beatMs * 0.25);
+    // text enters on the beat after the cut and leaves a little before the next one
+    const s = bounds[k] + Math.round(beatMs * (td.slot === "title" ? 0.5 : 0.25)), e = bounds[k + 1] - Math.round(beatMs * 0.25);
     if (e - s < 400) return;
     texts.push({
       id: `t${texts.length + 1}`, startMs: s, durationMs: e - s, source: { inMs: 0, speed: 1 }, fit: "contain", focal: { x: 0.5, y: 0.5 },
-      keyframes: {}, effects: [], text: { content: content.trim(), style: ins.def.text.style, animation: ins.def.text.animation }, sceneId: ins.instanceId,
+      keyframes: {}, effects: [], sceneId: ins.instanceId,
+      text: { content: content.trim(), style: td.style, animation: td.animation, ...(td.layout ? { layout: td.layout } : {}), ...(td.sub ? { sub: td.sub } : {}) },
     });
   });
   if (texts.length) tl.tracks.push({ id: "text", kind: "text", clips: texts });
+
+  // ---- generated overlays (particles, bokeh, flares…) over marked scenes
+  const fx: Clip[] = [];
+  instances.forEach((ins, k) => {
+    const ov = ins.def.overlay;
+    if (!ov) return;
+    fx.push({ id: `g${fx.length + 1}`, startMs: bounds[k], durationMs: bounds[k + 1] - bounds[k], source: { inMs: 0, speed: 1 }, fit: "cover", focal: { x: 0.5, y: 0.5 }, keyframes: {}, effects: [], sceneId: ins.instanceId,
+      generator: { type: ov.type, params: { amount: ov.amount ?? 0.6 } } });
+  });
+  if (fx.length) tl.tracks.push({ id: "fx", kind: "overlay", clips: fx });
 
   return { timeline: tl, plan, durationMs: total };
 }

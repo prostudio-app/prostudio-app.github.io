@@ -3,9 +3,10 @@
  * edit follows the song; the adaptation engine (adapt/adapt.ts) fills scenes with the user's media.
  * See docs/TEMPLATE_ENGINE.md.
  */
-import type { EffectRef, Speed } from "../schema/timeline";
+import type { EffectRef, GeneratorSpec, Speed, TextLayout } from "../schema/timeline";
 import { checkEffect } from "../effects/catalog";
 import { MOTIONS } from "./motion";
+import { STYLES } from "../render/text";
 
 export interface MediaWant {
   kind?: "video" | "image" | "any";
@@ -30,7 +31,13 @@ export interface SceneDef {
   /** how this scene comes in from the previous one */
   transitionIn?: { type: string; beats: number; params?: Record<string, number | string | boolean> };
   effects?: EffectRef[];
-  text?: { slot: "title" | "subtitle" | "outro"; animation: string; style: "bold" | "serif" | "mono" | "script" };
+  /**
+   * text over this scene: title/outro from the user's words, caption/chapter from the generated
+   * ideas (editable). `style` is any text style (render/text.ts STYLES), `layout` its placement.
+   */
+  text?: { slot: "title" | "subtitle" | "outro" | "caption" | "chapter"; animation: string; style: string; layout?: TextLayout; sub?: string };
+  /** a generated overlay (particles, bokeh, flare…) over this scene */
+  overlay?: { type: GeneratorSpec["type"]; amount?: number };
 }
 
 export interface TemplateDef {
@@ -53,6 +60,15 @@ export interface TemplateDef {
    * used only when the template has no palette.
    */
   transitionPalette?: { calm: string[]; impact: string[] };
+  /** v2: "flagship" templates are hand-built to the full quality standard; "basic" ones are generated */
+  tier?: "flagship" | "basic";
+  /** effects on photos only (2.5D depth, subject shadow…) */
+  imageEffects?: EffectRef[];
+  /** shapes the template is designed for (all four work; these are the recommended ones) */
+  aspects?: string[];
+  /** human labels for the template card */
+  typography?: string;
+  musicStyle?: string;
 }
 
 /** Problems in a template definition (empty = valid). */
@@ -76,7 +92,9 @@ export function validateTemplate(t: TemplateDef): string[] {
       if (!(s.transitionIn.beats > 0 && s.transitionIn.beats <= s.beats)) errs.push(`${at}: transition must be shorter than the scene`);
     }
     for (const e of s.effects ?? []) errs.push(...checkEffect(e.type, e.params).map((x) => `${at}: ${x}`));
+    if (s.text && !(s.text.style in STYLES)) errs.push(`${at}: unknown text style "${s.text.style}"`);
   }
+  for (const e of t.imageEffects ?? []) errs.push(...checkEffect(e.type, e.params).map((x) => `${t.id}: ${x}`));
   for (const tr of [...(t.transitionPalette?.calm ?? []), ...(t.transitionPalette?.impact ?? [])]) {
     errs.push(...checkEffect(tr).map((x) => `${t.id}: palette: ${x}`));
   }

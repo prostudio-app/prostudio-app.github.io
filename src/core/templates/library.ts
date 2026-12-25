@@ -5,6 +5,7 @@
  */
 import type { TemplateDef } from "./schema";
 import { buildFamilies } from "./families";
+import { FLAGSHIPS } from "./flagships";
 
 /** The 5 hand-made demo templates (shown first as "Featured"). */
 export const DEMO_TEMPLATES: TemplateDef[] = [
@@ -101,7 +102,13 @@ export const DEMO_TEMPLATES: TemplateDef[] = [
   },
 ];
 
-/** All 100 templates: the 5 demos plus 95 generated from the 20 category characters. */
-export const TEMPLATES: TemplateDef[] = [...DEMO_TEMPLATES, ...buildFamilies(DEMO_TEMPLATES)];
+/**
+ * All templates: 13 flagships (hand-built to the v2 quality standard, one per explorer category)
+ * first, then the 5 demos and 95 generated ones, labelled "basic".
+ */
+export const TEMPLATES: TemplateDef[] = [
+  ...FLAGSHIPS,
+  ...[...DEMO_TEMPLATES, ...buildFamilies(DEMO_TEMPLATES)].map((t) => ({ ...t, tier: "basic" as const })),
+];
 
 export const templateById = (id: string): TemplateDef | undefined => TEMPLATES.find((t) => t.id === id);

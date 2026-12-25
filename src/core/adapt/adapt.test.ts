@@ -1,3 +1,4 @@
+import { FLAGSHIP_CATEGORIES } from "../templates/flagships";
 import { describe, expect, it } from "vitest";
 import { adaptTemplate, allocateBeats, averageSpeed, chooseWindow, type AdaptMedia } from "./adapt";
 import { DEMO_TEMPLATES, TEMPLATES, templateById } from "../templates/library";
@@ -43,19 +44,32 @@ describe("template library", () => {
     expect(new Set(DEMO_TEMPLATES.map((t) => String(t.grade.params.look) + t.scenes.map((s) => s.transitionIn?.type).join())).size).toBe(5);
   });
 
-  it("has 100 valid templates, 5 in each of the 20 categories, no two alike", () => {
-    expect(TEMPLATES.length).toBe(100);
+  it("has 13 flagships (one per explorer category) and 100 basic templates, all valid and unique", () => {
+    expect(TEMPLATES.length).toBe(113);
     for (const t of TEMPLATES) expect(validateTemplate(t), t.id).toEqual([]);
-    expect(new Set(TEMPLATES.map((t) => t.id)).size).toBe(100);
-    expect(new Set(TEMPLATES.map((t) => t.name)).size).toBe(100);
+    expect(new Set(TEMPLATES.map((t) => t.id)).size).toBe(113);
+    expect(new Set(TEMPLATES.map((t) => t.name)).size).toBe(113);
+    const flag = TEMPLATES.filter((t) => t.tier === "flagship");
+    expect(flag).toHaveLength(13);
+    for (const c of FLAGSHIP_CATEGORIES) expect(flag.filter((t) => t.categories[0] === c), c).toHaveLength(1);
+    // flagships each have a mixed palette (≥ 3 calm + ≥ 2 impact), overlays, captions and an ending text
+    for (const t of flag) {
+      expect(t.transitionPalette!.calm.length, t.id).toBeGreaterThanOrEqual(3);
+      expect(t.transitionPalette!.impact.length, t.id).toBeGreaterThanOrEqual(2);
+      expect(t.scenes.some((s) => s.text?.slot === "title"), t.id).toBe(true);
+      expect(t.scenes.some((s) => s.text?.slot === "outro"), t.id).toBe(true);
+      expect(t.scenes.some((s) => s.overlay) || t.scenes.some((s) => s.effects?.some((e) => ["lensFlare", "particles", "bokeh", "glow"].includes(e.type))), t.id).toBe(true);
+    }
+    const basic = TEMPLATES.filter((t) => t.tier === "basic");
+    expect(basic).toHaveLength(100);
     expect(CATEGORIES.length).toBe(20);
-    for (const c of CATEGORIES) expect(TEMPLATES.filter((t) => t.categories[0] === c).length, c).toBe(5);
+    for (const c of CATEGORIES) expect(basic.filter((t) => t.categories[0] === c).length, c).toBe(5);
     // the edit "signature": structure (roles and beats), transitions, motions, look and tempo
     const sig = (t: (typeof TEMPLATES)[number]) => [t.bpm, t.grade.params.look, ...t.scenes.map((s) => `${s.role}:${s.beats}:${s.transitionIn?.type ?? "-"}:${s.motion}`)].join("|");
-    expect(new Set(TEMPLATES.map(sig)).size).toBe(100);
+    expect(new Set(TEMPLATES.map(sig)).size).toBe(113);
     // siblings in a category never share a structure
     for (const c of CATEGORIES) {
-      const shapes = TEMPLATES.filter((t) => t.categories[0] === c).map((t) => t.scenes.map((s) => s.role).join(","));
+      const shapes = basic.filter((t) => t.categories[0] === c).map((t) => t.scenes.map((s) => s.role).join(","));
       expect(new Set(shapes).size, c).toBe(5);
     }
   });
