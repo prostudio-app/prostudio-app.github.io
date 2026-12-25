@@ -10,6 +10,7 @@ import { Compositor } from "../../core/render/compositor";
 import { BlobMediaSource } from "../../core/render/media-source";
 import { createEmptyTimeline, timelineDurationMs, type Timeline } from "../../core/schema/timeline";
 import { TopBar } from "../components/ui";
+import { ALL_FORMATS, BlobSource, CanvasSink, Input } from "mediabunny";
 import { href } from "../router";
 
 /**
@@ -20,6 +21,8 @@ import { href } from "../router";
  *  8 preview = export      9 a contact sheet + the MP4 for a person to judge "impressive / professional"
  * Driven by tests/e2e/p10_quality.json through window.__qa.
  */
+let worstPair = "";
+let frameProbe = "";
 interface QaResult { template: string; checks: { n: number; ok: boolean; what: string }[]; seconds: number; exportSec: number; sheet: string; mp4: Blob }
 
 const IMPACT = new Set(["velocity", "flash", "cinematicZoom", "zoomPunch", "glitch", "filmBurn", "splitReveal", "spin", "whipPan"]);
@@ -57,12 +60,19 @@ async function check(projectId: string, templateId: string, seconds: number): Pr
   const v = document.createElement("video");
   v.muted = true; v.src = url; v.preload = "auto";
   await new Promise((ok, bad) => { v.onloadedmetadata = ok; v.onerror = () => bad(new Error("exported MP4 doesn't play")); });
+  // exported frames are read by their exact timestamps with Mediabunny (the <video> element's
+  // seeking can land one frame late, which hides nothing in steady shots but breaks transitions)
+  const input = new Input({ source: new BlobSource(r.file), formats: ALL_FORMATS });
+  const vtrack = await input.getPrimaryVideoTrack();
+  if (!vtrack) throw new Error("exported MP4 has no video track");
+  const sink = new CanvasSink(vtrack, { poolSize: 2 });
+  const grabbed = document.createElement("canvas"); grabbed.width = r.width; grabbed.height = r.height;
   const grab = async (ms: number) => {
-    // the frame on screen at `ms` (snapped to the frame grid, sampled mid-frame)
     const n = Math.round(ms / frame);
-    v.currentTime = Math.min(v.duration - 0.01, (n * frame + frame / 2) / 1000);
-    await new Promise((ok) => { v.onseeked = ok; });
-    return v;
+    const wc = await sink.getCanvas(Math.min(v.duration - 0.001, (n * frame + frame / 2) / 1000));
+    if (!wc) throw new Error(`no exported frame at ${ms} ms`);
+    grabbed.getContext("2d")!.drawImage(wc.canvas, 0, 0, r.width, r.height);
+    return grabbed;
   };
   const W = r.width, H = r.height;
   const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
@@ -140,7 +150,7 @@ async function check(projectId: string, templateId: string, seconds: number): Pr
     // 7: music sync: cuts at the music's drops get an impact transition
     const drops = tl.music?.dropsMs ?? [];
     // the cut NEAREST each drop, if it is within a beat (the same rule the engine uses)
-    const atDrops = drops.map((d) => { let best = -1, bd = Infinity; cuts.forEach((ms, i) => { const x = Math.abs(ms - d); if (x < bd) { bd = x; best = i; } }); return bd <= beatMs ? best : -1; }).filter((i) => i >= 0);
+    const atDrops = drops.map((d) => { let best = -1, bd = Infinity; cuts.forEach((ms, i) => { const x = Math.abs(ms - d); if (x < bd) { bd = x; best = i; } }); return bd <= beatMs / 2 + 1 ? best : -1; }).filter((i) => i >= 0);
     const impactAtDrops = atDrops.filter((i) => IMPACT.has(tl.transitions.find((x) => x.toClipId === main[i + 1].id)?.type ?? "")).length;
     // and the drops are real: detected from the soundtrack's own energy, not just assumed
     let heard = "no soundtrack to analyse";
@@ -156,12 +166,34 @@ async function check(projectId: string, templateId: string, seconds: number): Pr
 
     // 8: preview = export at 8 points (block averages)
     const diffs: number[] = [];
+    const pair = document.createElement("canvas"); pair.width = 360; pair.height = Math.round(180 * H / W) + 20;
+    let worst = -1;
     for (let i = 1; i <= 8; i++) {
       const ms = (dur * i) / 9;
-      const a = blocks(await preview(tl, ms), W, H), b = blocks(await grab(ms), W, H);
-      diffs.push(diff(a, b));
+      const pc = await preview(tl, ms);
+      const a = blocks(pc, W, H);
+      const pg = pair.getContext("2d")!;
+      const keep = document.createElement("canvas"); keep.width = 180; keep.height = pair.height - 20; keep.getContext("2d")!.drawImage(pc, 0, 0, 180, keep.height);
+      const vf = await grab(ms);
+      const b = blocks(vf, W, H);
+      const d = diff(a, b);
+      diffs.push(d);
+      if (d > worst) {
+        // evidence for the largest difference: preview (left) and export (right) at the same moment
+        worst = d;
+        pg.fillStyle = "#000"; pg.fillRect(0, 0, 360, pair.height);
+        pg.drawImage(keep, 0, 0); pg.drawImage(vf, 0, 0, W, H, 180, 0, 180, keep.height);
+        pg.fillStyle = "#f0c04a"; pg.font = "600 12px sans-serif"; pg.fillText(`preview | export @ ${(ms / 1000).toFixed(3)}s · diff ${d.toFixed(1)}`, 4, pair.height - 6);
+      }
     }
-    add(8, Math.max(...diffs) < 12, `export matches preview at 8 points: ${diffs.map((d) => d.toFixed(1)).join(", ")} / 255`);
+    worstPair = pair.toDataURL("image/jpeg", 0.9);
+    // which preview frame does the export frame at the worst point really match? (frame offset diagnosis)
+    const wi = diffs.indexOf(Math.max(...diffs)), wms = Math.round(((dur * (wi + 1)) / 9) / frame) * frame;
+    const ex = blocks(await grab(wms), W, H);
+    const offs: string[] = [];
+    for (const k of [-2, -1, 0, 1, 2]) offs.push(`${k > 0 ? "+" : ""}${k}f ${diff(blocks(await preview(tl, wms + k * frame), W, H), ex).toFixed(1)}`);
+    frameProbe = offs.join(", ");
+    add(8, Math.max(...diffs) < 12, `export matches preview at 8 points: ${diffs.map((d) => d.toFixed(1)).join(", ")} / 255 · worst point vs preview frames: ${frameProbe}`);
 
     // 9: contact sheet (12 frames from the export) for a person to judge
     const sheet = document.createElement("canvas"), cw = 180, ch = Math.round(180 * H / W);
@@ -181,7 +213,7 @@ async function check(projectId: string, templateId: string, seconds: number): Pr
   }
 }
 
-declare global { interface Window { __qa?: { run: (templateId: string, seconds?: number) => Promise<string>; sheet: () => string; mp4: () => Promise<string>; makeClip: (n: number, seconds?: number) => Promise<string> } } }
+declare global { interface Window { __qa?: { run: (templateId: string, seconds?: number) => Promise<string>; sheet: () => string; worst: () => string; mp4: () => Promise<string>; makeClip: (n: number, seconds?: number) => Promise<string> } } }
 
 export function QA({ id }: { id: string }) {
   const [log, setLog] = useState<string[]>([]);
@@ -196,6 +228,7 @@ export function QA({ id }: { id: string }) {
         return line;
       },
       sheet: () => last?.sheet.split(",")[1] ?? "",
+      worst: () => worstPair.split(",")[1] ?? "",
       // test-media helper: a 4 s clip from the project's n-th photo, with a real camera move and depth
       async makeClip(n: number, seconds = 4) {
         const media = (await store.listMedia(id)).filter((m) => m.kind === "image");

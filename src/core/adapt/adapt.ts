@@ -315,7 +315,8 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
   for (const d of opts.dropsMs ?? []) {
     let best = -1, bestD = Infinity;
     for (let k = 1; k < instances.length; k++) { const dd = Math.abs(bounds[k] - d); if (dd < bestD) { bestD = dd; best = k; } }
-    if (best > 0 && bestD <= beatMs) dropCuts.add(best);
+    // "at the drop" = the nearest cut within half a beat (the QA check uses the same rule)
+    if (best > 0 && bestD <= beatMs / 2 + 1) dropCuts.add(best);
   }
 
   instances.forEach((ins, k) => {

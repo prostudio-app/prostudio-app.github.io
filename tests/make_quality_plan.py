@@ -12,6 +12,7 @@ for t in ids:
     steps += [
         {"eval": f"window.__qa.run('{t}', 15).catch(e => 'ERROR ' + e.message)", "log": f"quality {t}", "expect": "^PASS"},
         {"eval": "window.__qa.sheet()", "saveTo": f"${{SHOTS}}/quality_{t}.jpg", "log": "contact sheet"},
+        {"eval": "window.__qa.worst()", "saveTo": f"${{SHOTS}}/quality_{t}_worst.jpg", "log": "worst preview/export pair"},
         {"eval": "window.__qa.mp4()", "saveTo": f"${{SHOTS}}/quality_{t}.mp4", "log": "video"},
     ]
 plan = {"url": "http://127.0.0.1:8766/#/", "load": 3000, "steps": steps}
