@@ -1,18 +1,38 @@
 # Pro Studio
 
-A pro photo and video editor that runs in the phone's browser and installs to the home
-screen (iPhone Safari, Android Chrome, laptops). Everything runs on the device: no server,
-no upload, no account.
+A free, professional template video editor that runs entirely on the phone (iPhone Safari,
+Android Chrome, laptops). Pick photos and clips, choose a template, and get a real edit: cuts on
+the beat, transitions, motion and grading. No server, no upload, no account, no watermark.
 
-**Status: phase 0, device test.** One page checks what the phone can do, plays a video
-through the GPU colour engine with a live fps meter, and exports a graded 10-second MP4
-with sound that can be saved or shared.
+Live: https://prostudio-app.github.io/
 
-- `js/grader.js`: colour engine, WebGPU with a WebGL2 fallback. A colour self-test switches
-  to WebGL2 on devices whose WebGPU can't hand pictures to the encoder.
-- `js/export.js`: decode, grade every frame, encode H.264/AAC MP4 (via Mediabunny).
-- `js/caps.js`: feature checks behind the "Your phone" list.
-- `vendor/mediabunny.min.mjs`: Mediabunny 1.66.8, MPL-2.0, unmodified (`vendor/MEDIABUNNY_LICENSE`).
-- `tests/`: headless-Chrome tests at phone size; see `tests/README.md`.
+## Status
 
-Run locally: `python3 -m http.server 8766` and open http://127.0.0.1:8766/
+Phase 1 of 12: app shell, media import with probing, projects saved on the device, the
+versioned timeline schema, docs and tests. Templates, the compositor and export of edits come
+in the next phases — see [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md).
+
+## Develop
+
+```
+npm ci --ignore-scripts
+npm run dev            # http://localhost:5173
+npm run typecheck
+npm test               # unit tests (Vitest)
+npm run test:e2e       # builds, serves, runs the headless-Chrome plans in tests/e2e
+```
+
+## Docs
+
+- [ARCHITECTURE.md](docs/ARCHITECTURE.md) — constraints, modules, data flow, why no server
+- [TIMELINE_SCHEMA.md](docs/TIMELINE_SCHEMA.md) — the versioned timeline JSON
+- [TEMPLATE_ENGINE.md](docs/TEMPLATE_ENGINE.md) — templates and the adaptation engine
+- [RENDERING_ENGINE.md](docs/RENDERING_ENGINE.md) — compositor, preview and export
+- [API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md) — engine modules
+- [DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md) — phases and status
+- [LICENSING.md](docs/LICENSING.md) — every dependency's licence
+
+## Workflow
+
+One feature branch and pull request per phase. GitHub Actions checks each pull request
+(types, unit tests, build); merging into `main` publishes the site.

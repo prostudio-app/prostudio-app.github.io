@@ -1,8 +1,11 @@
 // Export: decode a video file, grade every frame on the GPU, re-encode to MP4 (H.264 + AAC).
 // Mediabunny (MPL-2.0, vendor/) does the demuxing, decoding, encoding and MP4 writing;
 // our grader draws each frame. Rotation from iPhone metadata is baked into the frames.
-import { Input, Output, Conversion, BlobSource, BufferTarget, Mp4OutputFormat, ALL_FORMATS, QUALITY_HIGH } from "../vendor/mediabunny.min.mjs";
-import { createGrader } from "./grader.js";
+import { Input, Output, Conversion, BlobSource, BufferTarget, Mp4OutputFormat, ALL_FORMATS, QUALITY_HIGH } from "mediabunny";
+import { createGrader, type GradeSettings } from "../render/grader";
+
+export interface GradeExportOptions { seconds?: number; maxEdge?: number; prefer?: "auto" | "webgpu" | "webgl2"; onProgress?: (p: number) => void }
+export interface GradeExportResult { file: File; frames: number; seconds: number; elapsed: number; width: number; height: number; backend: string; audio: boolean }
 
 /**
  * @param {File} file          the source video
@@ -10,7 +13,7 @@ import { createGrader } from "./grader.js";
  * @param {object} opts        { seconds = 10, maxEdge = 1920 (0 = original), prefer = "auto", onProgress(p) }
  * @returns {Promise<{ file: File, frames: number, seconds: number, elapsed: number, width: number, height: number, backend: string, audio: boolean }>}
  */
-export async function exportGraded(file, settings, opts = {}) {
+export async function exportGraded(file: File | Blob, settings: Partial<GradeSettings>, opts: GradeExportOptions = {}): Promise<GradeExportResult> {
   const { seconds = 10, maxEdge = 1920, prefer = "auto", onProgress } = opts;
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   const track = await input.getPrimaryVideoTrack();
@@ -30,7 +33,7 @@ export async function exportGraded(file, settings, opts = {}) {
   // (transferToImageBitmap); each graded frame is handed over that way and drawn into a
   // plain 2D canvas that the encoder can read at any time.
   const outCanvas = new OffscreenCanvas(w, h);
-  const out2d = outCanvas.getContext("2d");
+  const out2d = outCanvas.getContext("2d")!;
 
   const duration = await input.computeDuration();
   const end = Math.min(seconds, duration);
@@ -81,9 +84,9 @@ export async function exportGraded(file, settings, opts = {}) {
     grader.destroy();
   }
   const elapsed = (performance.now() - t0) / 1000;
-  const name = file.name.replace(/\.[^.]+$/, "") + "_graded.mp4";
+  const name = ("name" in file ? file.name : "video").replace(/\.[^.]+$/, "") + "_graded.mp4";
   return {
-    file: new File([output.target.buffer], name, { type: "video/mp4" }),
+    file: new File([output.target.buffer!], name, { type: "video/mp4" }),
     frames, seconds: end, elapsed, width: w, height: h, backend: grader.name, audio,
   };
 }

@@ -1,0 +1,47 @@
+{
+ "url": "http://127.0.0.1:8766/#/device",
+ "load": 4000,
+ "steps": [
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<60000){ const v=(()=>{ try { return document.querySelectorAll('#caps li').length > 10 && document.querySelectorAll('#caps li').length + ' checks'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,300)); } return 'TIMEOUT'; })()",
+   "log": "caps",
+   "expect": "checks"
+  },
+  {
+   "files": {
+    "selector": "#pick",
+    "paths": [
+     "${MEDIA}/portrait.mp4"
+    ]
+   }
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<60000){ const v=(()=>{ try { return /[1-9]/.test(document.getElementById('fps').textContent) && document.getElementById('engine').textContent + ' | ' + document.getElementById('fps').textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,300)); } return 'TIMEOUT'; })()",
+   "log": "live preview",
+   "expect": "WebGL2 \\| [1-9]"
+  },
+  {
+   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Golden\")); if(!b) return 'NO BUTTON Golden'; b.click(); return 'clicked Golden'; })()"
+  },
+  {
+   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Export 10 seconds\")); if(!b) return 'NO BUTTON Export 10 seconds'; b.click(); return 'clicked Export 10 seconds'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<200000){ const v=(()=>{ try { return (document.getElementById('stats') || document.getElementById('err')) && (document.getElementById('err')?.textContent || document.getElementById('stats').innerText.replace(/\\n/g,' ')); } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,300)); } return 'TIMEOUT'; })()",
+   "log": "export",
+   "expect": "1080×1920.*kept"
+  },
+  {
+   "eval": "(async()=>{ const v=document.getElementById('outVideo'); if(v.readyState<1) await new Promise(r=>v.onloadedmetadata=r); v.currentTime=1; await new Promise(r=>v.onseeked=r); const c=document.createElement('canvas'); c.width=108; c.height=192; const x=c.getContext('2d'); x.drawImage(v,0,0,108,192); const d=x.getImageData(0,0,108,192).data; let s=0; for(let i=0;i<d.length;i+=4) s+=d[i]+d[i+1]+d[i+2]; return v.videoWidth+'x'+v.videoHeight+' '+v.duration.toFixed(2)+'s brightness '+(s/(d.length/4)/3).toFixed(0); })()",
+   "log": "exported file",
+   "expect": "1080x1920 10.0\\ds brightness [1-9]"
+  }
+ ],
+ "flags": [
+  "--enable-unsafe-webgpu",
+  "--enable-features=Vulkan",
+  "--use-webgpu-adapter=swiftshader",
+  "--use-gl=swiftshader",
+  "--enable-unsafe-swiftshader"
+ ]
+}
