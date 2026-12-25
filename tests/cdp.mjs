@@ -16,6 +16,7 @@ const ch = spawn("google-chrome", ["--headless=new", `--remote-debugging-port=${
   "--password-store=basic", "--autoplay-policy=no-user-gesture-required", ...flags, "about:blank"], { detached: true, stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ws, id = 0, failed = false;
+let closeBrowser = async () => {};
 const pend = {}, errors = [];
 try {
   let target;
@@ -24,6 +25,8 @@ try {
     try { target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === "page"); } catch { /* not up yet */ }
   }
   if (!target) throw new Error("chrome did not start");
+  const browserWs = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).webSocketDebuggerUrl;
+  closeBrowser = async () => { try { const b = new WebSocket(browserWs); await new Promise((r, j) => { b.onopen = r; b.onerror = j; }); b.send(JSON.stringify({ id: 1, method: "Browser.close" })); await sleep(500); b.close(); } catch { /* fall back to killing */ } };
   ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r) => (ws.onopen = r));
   ws.onmessage = (m) => {
@@ -32,10 +35,26 @@ try {
     if (d.method === "Runtime.exceptionThrown") errors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text);
     if (d.method === "Runtime.consoleAPICalled" && d.params.type === "error") errors.push(d.params.args.map((a) => a.value || a.description).join(" "));
   };
-  const send = (method, params = {}) => new Promise((r) => { const i = ++id; pend[i] = r; ws.send(JSON.stringify({ id: i, method, params })); });
+  // every command has a hard limit: a broken connection (e.g. the machine slept) must never hang a run
+  const send = (method, params = {}, limitMs = 60 * 60 * 1000) => new Promise((r) => {
+    const i = ++id;
+    const timer = setTimeout(() => { delete pend[i]; r({ error: { message: `${method} timed out after ${limitMs / 1000} s` } }); }, limitMs);
+    pend[i] = (d) => { clearTimeout(timer); r(d); };
+    ws.send(JSON.stringify({ id: i, method, params }));
+  });
+  ws.onclose = () => { for (const k of Object.keys(pend)) { pend[k]({ error: { message: "connection to Chrome closed" } }); delete pend[k]; } };
   await send("Runtime.enable"); await send("Page.enable"); await send("DOM.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  // optional phone-like conditions: { cpu: 4, net: { latency: 70, downKbps: 12000, upKbps: 3000 } }
+  if (plan.throttle?.cpu) await send("Emulation.setCPUThrottlingRate", { rate: plan.throttle.cpu });
+  if (plan.throttle?.net) {
+    await send("Network.enable");
+    const n = plan.throttle.net;
+    await send("Network.emulateNetworkConditions", { offline: false, latency: n.latency, downloadThroughput: (n.downKbps * 1024) / 8, uploadThroughput: (n.upKbps * 1024) / 8 });
+  }
+  // record main-thread freezes (long tasks) from the first byte
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__long=[];try{new PerformanceObserver(l=>{for(const e of l.getEntries())window.__long.push(Math.round(e.duration))}).observe({type:'longtask',buffered:true})}catch(e){}" });
   await send("Page.navigate", { url: plan.url });
   await sleep(plan.load || 5000);
   for (const st of plan.steps) {
@@ -71,8 +90,11 @@ try {
   if (errors.length) failed = true;
 } catch (e) { console.log("DRIVER ERROR", e.message); failed = true; }
 finally {
+  // close Chrome properly, then make sure its process (and group) is gone: leftovers piled up before
+  await closeBrowser();
   try { ws && ws.close(); } catch { /* closing */ }
   try { process.kill(-ch.pid, "SIGKILL"); } catch { /* already gone */ }
+  try { process.kill(ch.pid, "SIGKILL"); } catch { /* already gone */ }
   await sleep(300);
   fs.rmSync(prof, { recursive: true, force: true });
   console.log(failed ? "RESULT: FAIL" : "RESULT: PASS");

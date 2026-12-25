@@ -12,7 +12,10 @@ export interface VisionResult { faces: Box[]; objects: Detected[] }
 interface Detectors { face: FaceDetector; objects: ObjectDetector; delegate: "GPU" | "CPU" }
 let loading: Promise<Detectors> | null = null;
 
-const base = () => new URL(import.meta.env.BASE_URL, location.href).href.replace(/\/$/, "");
+// where the site's files live; a background worker is told this, since its own location differs
+let siteBase: string | null = null;
+export function setVisionBase(url: string) { siteBase = url.replace(/\/$/, ""); }
+const base = () => siteBase ?? new URL(import.meta.env.BASE_URL, location.href).href.replace(/\/$/, "");
 
 /**
  * The engine binary (~14 MB) is downloaded completely first (with one retry) and handed to

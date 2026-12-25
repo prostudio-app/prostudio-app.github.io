@@ -65,6 +65,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), serviceWorker()],
   // mediabunny (~500 KB) is loaded on demand, so the large chunk never blocks the first screen
   build: { target: "es2022", sourcemap: true, chunkSizeWarningLimit: 600 },
-  worker: { format: "es" },
+  // classic workers: MediaPipe loads its engine with importScripts, which module workers lack
+  worker: { format: "iife" },
   test: { include: ["src/**/*.test.ts"], environment: "node" },
 });

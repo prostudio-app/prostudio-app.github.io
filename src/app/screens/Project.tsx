@@ -21,6 +21,8 @@ export function ProjectScreen({ id }: { id: string }) {
   const [analysing, setAnalysing] = useState<{ id: string; label: string } | null>(null);
   const analysingRef = useRef(false);
   const failed = useRef(new Set<string>()); // items whose analysis failed: not retried this visit
+  const away = useRef(false);
+  useEffect(() => { away.current = false; return () => { away.current = true; }; }, []);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const reload = useCallback(async () => {
@@ -39,8 +41,10 @@ export function ProjectScreen({ id }: { id: string }) {
     if (analysingRef.current) return;
     analysingRef.current = true;
     try {
-      const { analyzeMedia, ANALYSIS_VERSION } = await import("../../core/analysis/analyze"); // loads the vision engine on first use
+      // analysis runs in a background worker (falls back to this thread if the phone can't)
+      const { analyzeInBackground: analyzeMedia, ANALYSIS_VERSION } = await import("../../core/analysis/client");
       for (;;) {
+        if (away.current) break; // left the project screen: stop, so playback elsewhere stays smooth
         const media = await store.listMedia(id);
         const todo = media.filter((m) => (m.kind === "image" || m.kind === "video") && m.analysis?.version !== ANALYSIS_VERSION && !failed.current.has(m.id));
         if (!todo.length) break;
