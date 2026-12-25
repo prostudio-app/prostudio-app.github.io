@@ -125,3 +125,25 @@ export function beatGrid(bpm: number, durationMs: number, offsetMs = 0): number[
   for (let t = offsetMs; t <= durationMs + step; t += step) out.push(Math.round(t));
   return out;
 }
+
+/**
+ * Beat drops: beats where the music's energy jumps well above what came just before (a chorus or
+ * drop after a quieter build). Energy is measured per beat; a drop is ≥ 1.6× the average of the
+ * previous 4 beats and above the song's median. Returns times in ms, at least 4 beats apart.
+ */
+export function detectDrops(samples: Float32Array, sampleRate: number, beatsMs: number[]): number[] {
+  if (beatsMs.length < 10) return [];
+  const energy = beatsMs.slice(0, -1).map((b, i) => {
+    const a = Math.floor((b / 1000) * sampleRate), e = Math.min(samples.length, Math.floor((beatsMs[i + 1] / 1000) * sampleRate));
+    let s = 0;
+    for (let k = a; k < e; k += 8) s += samples[k] * samples[k];
+    return s / Math.max(1, (e - a) / 8);
+  });
+  const median = [...energy].sort((x, y) => x - y)[Math.floor(energy.length / 2)];
+  const drops: number[] = [];
+  for (let i = 4; i < energy.length; i++) {
+    const before = (energy[i - 1] + energy[i - 2] + energy[i - 3] + energy[i - 4]) / 4;
+    if (energy[i] > before * 1.6 && energy[i] > median && (!drops.length || beatsMs[i] - drops[drops.length - 1] >= 4 * (beatsMs[1] - beatsMs[0]))) drops.push(beatsMs[i]);
+  }
+  return drops;
+}

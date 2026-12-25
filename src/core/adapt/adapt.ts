@@ -40,6 +40,8 @@ export interface AdaptOptions {
   beatsMs?: number[];
   /** the total length the user chose (ms); the edit hits it exactly. Without it the template decides. */
   targetDurationMs?: number;
+  /** big moments in the music (ms): the cut nearest each one gets an impactful transition */
+  dropsMs?: number[];
 }
 
 /** What the engine decided for one scene, for the storyboard and for tests. */
@@ -292,6 +294,13 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
   const shared: EffectRef[] = [{ type: t.grade.type, params: withDefaults(t.grade.type, t.grade.params) }, ...(t.globalEffects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) }))];
   let flip = false;
   const usedTransitions: string[] = [];
+  // cuts that land on (or within a beat of) a drop in the music
+  const dropCuts = new Set<number>();
+  for (const d of opts.dropsMs ?? []) {
+    let best = -1, bestD = Infinity;
+    for (let k = 1; k < instances.length; k++) { const dd = Math.abs(bounds[k] - d); if (dd < bestD) { bestD = dd; best = k; } }
+    if (best > 0 && bestD <= beatMs) dropCuts.add(best);
+  }
 
   instances.forEach((ins, k) => {
     const m = assigned[k]!;
@@ -325,7 +334,12 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
     main.clips.push(clip);
     let transitionIn: ScenePlan["transitionIn"];
     if (k > 0 && ins.def.transitionIn && halfT[k] > 0) {
-      const type = t.transitionPalette ? pickTransition(t.transitionPalette, ins.def, main.clips[k - 1], clip, m, assigned[k - 1]!, usedTransitions, seed, k) : ins.def.transitionIn.type;
+      let type = t.transitionPalette ? pickTransition(t.transitionPalette, ins.def, main.clips[k - 1], clip, m, assigned[k - 1]!, usedTransitions, seed, k) : ins.def.transitionIn.type;
+      // on a beat drop: the biggest transition the template has (speed ramp or flash first)
+      if (dropCuts.has(k)) {
+        const impact = t.transitionPalette?.impact ?? [];
+        type = ["velocity", "flash", "cinematicZoom", "zoomPunch"].find((x) => impact.includes(x) && x !== usedTransitions[usedTransitions.length - 1]) ?? (usedTransitions[usedTransitions.length - 1] === "flash" ? "zoomPunch" : "flash");
+      }
       usedTransitions.push(type);
       const params = { ...withDefaults(type, type === ins.def.transitionIn.type ? ins.def.transitionIn.params : {}) };
       // swipes and speed ramps follow the outgoing shot's camera move

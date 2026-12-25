@@ -124,6 +124,8 @@ export function EditScreen({ id }: { id: string }) {
       if (!s) throw new Error("this phone can't decode the song");
       const { detectBeats } = await import("../../core/audio/beats");
       const r = detectBeats(s.samples, s.sampleRate);
+      const { detectDrops } = await import("../../core/audio/beats");
+      const dropsMs = detectDrops(s.samples, s.sampleRate, r.beatsMs);
       if (!mounted.current) return; // the user left: don't touch the project behind their back
       // re-read: the project may have changed while the beats were being found
       const fresh = await store.getProject(id);
@@ -131,7 +133,7 @@ export function EditScreen({ id }: { id: string }) {
       const m = await store.listMedia(id);
       setMedia(m);
       const base = editRef.current ?? fresh.edit;
-      const next: EditSettings = { ...base, music: { kind: "upload", mediaId: item.id, bpm: r.bpm, beatsMs: r.beatsMs }, locked: undefined, manual: false };
+      const next: EditSettings = { ...base, music: { kind: "upload", mediaId: item.id, bpm: r.bpm, beatsMs: r.beatsMs, dropsMs }, locked: undefined, manual: false };
       editRef.current = next;
       await run(fresh, m, next);
     } catch (e) {

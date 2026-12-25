@@ -40,7 +40,7 @@ export interface EditSettings {
 export type MusicChoice =
   | { kind: "auto" }
   | { kind: "generated"; style: "cinematic" | "energetic" | "soft" | "travel" | "corporate" }
-  | { kind: "upload"; mediaId: string; bpm: number; beatsMs: number[] }
+  | { kind: "upload"; mediaId: string; bpm: number; beatsMs: number[]; dropsMs?: number[]; offsetMs?: number }
   | { kind: "none" };
 
 export interface Project {

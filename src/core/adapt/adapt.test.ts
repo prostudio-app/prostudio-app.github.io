@@ -257,3 +257,16 @@ describe("duration engine", () => {
     expect(hero).toBeGreaterThan(montage);
   });
 });
+
+describe("beat drops in the edit", () => {
+  it("gives the cut on a drop an impactful transition", () => {
+    const t = templateById("soft-memories")!; // calm template: its normal cuts are dissolves
+    const base = adaptTemplate(t, tenAndFive(), { output: out });
+    const cut = base.timeline.tracks[0].clips[3];
+    const x0 = base.timeline.transitions.find((x) => x.toClipId === cut.id)!;
+    const boundary = cut.startMs + x0.durationMs / 2;
+    const r = adaptTemplate(t, tenAndFive(), { output: out, dropsMs: [boundary + 40] });
+    const x = r.timeline.transitions.find((y) => y.toClipId === cut.id)!;
+    expect(["velocity", "flash", "cinematicZoom", "zoomPunch"]).toContain(x.type);
+  });
+});

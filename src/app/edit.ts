@@ -28,10 +28,16 @@ export async function generateEdit(project: Project, media: MediaItem[], edit: E
   if (!t) throw new Error(`Unknown template ${edit.templateId}`);
   const music = edit.music ?? { kind: "auto" };
   const song = music.kind === "upload" ? media.find((m) => m.id === music.mediaId) : undefined;
-  const beatsMs = music.kind === "upload" && song && music.beatsMs.length > 8 ? music.beatsMs : undefined;
+  // your own song: its detected beats and drops, nudged by the manual offset
+  const off = music.kind === "upload" ? music.offsetMs ?? 0 : 0;
+  const beatsMs = music.kind === "upload" && song && music.beatsMs.length > 8 ? music.beatsMs.map((b) => b + off).filter((b) => b >= 0) : undefined;
+  const style0 = musicStyle(t, edit);
+  const beat = 60000 / t.bpm;
+  // built-in music: the drums come in after the first bar, then every 16 beats a new section starts
+  const dropsMs = music.kind === "upload" ? (music.dropsMs ?? []).map((d) => d + off) : style0 ? Array.from({ length: 12 }, (_, i) => Math.round((4 + i * 16) * beat)) : [];
   const result = adaptTemplate(t, usableMedia(media), {
     output: project.timeline.output, seed: edit.seed, pins: { ...edit.locked, ...edit.pins }, includeAll: edit.includeAll, title: edit.title, outro: edit.outro, beatsMs,
-    targetDurationMs: edit.durationMs ?? undefined,
+    targetDurationMs: edit.durationMs ?? undefined, dropsMs,
   });
   const tl = result.timeline;
   const style = musicStyle(t, edit);
@@ -39,10 +45,10 @@ export async function generateEdit(project: Project, media: MediaItem[], edit: E
     // generated music: its beats are exactly the template's beat grid the edit was cut to
     const id = `gen-${style}-${t.bpm}-${edit.seed}`;
     tl.assets[id] = { id, kind: "audio", name: `Built-in · ${style}`, width: 0, height: 0, durationMs: result.durationMs + 2000, hasAudio: true };
-    tl.music = { assetId: id, inMs: 0, gainDb: -1, beatsMs: beatGrid(t.bpm, result.durationMs) };
+    tl.music = { assetId: id, inMs: 0, gainDb: -1, beatsMs: beatGrid(t.bpm, result.durationMs), dropsMs: dropsMs.filter((d) => d <= result.durationMs) };
   } else if (music.kind === "upload" && song) {
     tl.assets[song.id] = { id: song.id, kind: "audio", name: song.name, width: 0, height: 0, durationMs: song.durationMs, hasAudio: true };
-    tl.music = { assetId: song.id, inMs: 0, gainDb: -1, beatsMs: music.beatsMs.filter((b) => b <= result.durationMs) };
+    tl.music = { assetId: song.id, inMs: 0, gainDb: -1, beatsMs: (beatsMs ?? []).filter((b) => b <= result.durationMs), dropsMs: dropsMs.filter((d) => d <= result.durationMs), beatOffsetMs: off };
   }
   const next: Project = { ...project, timeline: result.timeline, edit };
   await store.saveProject(next);
