@@ -30,12 +30,7 @@ try {
     const d = JSON.parse(m.data);
     if (d.id && pend[d.id]) { pend[d.id](d); delete pend[d.id]; }
     if (d.method === "Runtime.exceptionThrown") errors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text);
-    if (d.method === "Runtime.consoleAPICalled" && d.params.type === "error") {
-      const msg = d.params.args.map((a) => a.value || a.description).join(" ");
-      // Emscripten's own notice when a wasm download is cut off (e.g. by a page reload) and it
-      // retries another way: the retry is the designed behaviour, not a failure
-      if (!/falling back to ArrayBuffer instantiation/.test(msg)) errors.push(msg);
-    }
+    if (d.method === "Runtime.consoleAPICalled" && d.params.type === "error") errors.push(d.params.args.map((a) => a.value || a.description).join(" "));
   };
   const send = (method, params = {}) => new Promise((r) => { const i = ++id; pend[i] = r; ws.send(JSON.stringify({ id: i, method, params })); });
   await send("Runtime.enable"); await send("Page.enable"); await send("DOM.enable");

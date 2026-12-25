@@ -48,6 +48,11 @@
    "expect": "edit ready"
   },
   {
+   "eval": "(async()=>{\n  const p = await (async()=>{ const db=await new Promise((r)=>{const q=indexedDB.open('prostudio'); q.onsuccess=()=>r(q.result);}); const all=await new Promise((r)=>{const q=db.transaction('projects').objectStore('projects').getAll(); q.onsuccess=()=>r(q.result);}); db.close(); return all[0]; })(), tl = p.timeline; const x = tl.transitions.find(t => t.type === 'maskWipe'); if (!x) return 'NO MASK WIPE';\n  const to = tl.tracks[0].clips.find(c => c.id === x.toClipId);\n  const c = document.querySelector('[data-testid=player-canvas]');\n  const blocks = () => { const t = document.createElement('canvas'); t.width = c.width; t.height = c.height; const g = t.getContext('2d'); g.drawImage(c, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; const o = new Float64Array(144 * 3), n = new Float64Array(144); for (let y = 0; y < c.height; y++) for (let xx = 0; xx < c.width; xx++) { const b = Math.min(15, Math.floor(y / c.height * 16)) * 9 + Math.min(8, Math.floor(xx / c.width * 9)), i = (y * c.width + xx) * 4; o[b*3] += d[i]; o[b*3+1] += d[i+1]; o[b*3+2] += d[i+2]; n[b]++; } for (let b = 0; b < 144; b++) for (let k = 0; k < 3; k++) o[b*3+k] /= n[b]; return o; };\n  const diff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };\n  await c.__seek(to.startMs + 1); const start = blocks();\n  await c.__seek(to.startMs + x.durationMs - 1); const end = blocks();\n  await c.__seek(to.startMs + x.durationMs * 0.15); const early = blocks();\n  const dStart = diff(early, start), dEnd = diff(early, end);\n  return (dStart < dEnd ? 'wipe starts on the outgoing clip' : 'WIPE BACKWARDS') + ' (15% in: ' + dStart.toFixed(1) + ' from start vs ' + dEnd.toFixed(1) + ' from end)';\n})()",
+   "log": "mask wipe direction",
+   "expect": "starts on the outgoing clip"
+  },
+  {
    "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Advanced editor\")); if(!b) return 'NO BUTTON Advanced editor'; b.click(); return 'clicked Advanced editor'; })()"
   },
   {
