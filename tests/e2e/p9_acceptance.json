@@ -46,7 +46,7 @@
    "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Choose a template\")); if(!b) return 'NO BUTTON Choose a template'; b.click(); return 'clicked Choose a template'; })()"
   },
   {
-   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<20000){ const v=(()=>{ try { return document.querySelectorAll('[data-testid=template-list] li').length === 5 && 'gallery'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()"
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<20000){ const v=(()=>{ try { return document.querySelectorAll('[data-testid=template-list] li').length === 5 && [...document.querySelectorAll('[data-testid=template-list] button')].every(b => !b.disabled) && 'gallery'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()"
   },
   {
    "eval": "(()=>{ const card=[...document.querySelectorAll('[data-testid=template-list] li')].find(li=>li.textContent.includes('Cinematic Rise')); card.querySelector('button').click(); return 'Cinematic Rise'; })()"
@@ -86,7 +86,16 @@
    "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<240000){ const v=(()=>{ try { return document.querySelector('[data-testid=sound-status]')?.textContent.includes('Built-in') && 'music ready'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()"
   },
   {
-   "eval": "(()=>{ document.querySelector('[data-testid=opt-720p]').click(); document.querySelector('[data-testid=opt-24]').click(); document.querySelector('[data-testid=export-button]').click(); return 'exporting'; })()"
+   "eval": "(()=>{ document.querySelector('[data-testid=opt-720p]').click(); document.querySelector('[data-testid=opt-24]').click(); return 'options set'; })()"
+  },
+  {
+   "wait": 500,
+   "eval": "document.querySelector('[data-testid=export-button]').textContent",
+   "log": "export button",
+   "expect": "Export 720p · 24 fps"
+  },
+  {
+   "eval": "(()=>{ document.querySelector('[data-testid=export-button]').click(); return 'exporting'; })()"
   },
   {
    "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<2400000){ const v=(()=>{ try { return document.querySelector('[data-testid=export-result]') && document.querySelector('[data-testid=export-stats]').textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",

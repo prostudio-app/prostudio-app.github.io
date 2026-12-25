@@ -212,7 +212,10 @@ function TimelineView({ tl, pps, playhead, sel, thumbs, onSelect, onSeek, onMove
   const text = tl.tracks.find((t) => t.kind === "text");
   const duration = timelineDurationMs(tl);
   const px = (ms: number) => (ms / 1000) * pps;
-  const [drag, setDrag] = useState<{ id: string; mode: "move" | "trim"; x0: number; dx: number } | null>(null);
+  const [drag, setDragState] = useState<{ id: string; mode: "move" | "trim"; x0: number; dx: number } | null>(null);
+  // the drag is also kept in a ref, updated at once: pointer events can arrive faster than re-renders
+  const dragRef = useRef<typeof drag>(null);
+  const setDrag = (d: typeof drag) => { dragRef.current = d; setDragState(d); };
   const scroller = useRef<HTMLDivElement>(null);
 
   const down = (e: RPointerEvent, id: string, mode: "move" | "trim") => {
@@ -221,8 +224,9 @@ function TimelineView({ tl, pps, playhead, sel, thumbs, onSelect, onSeek, onMove
     setDrag({ id, mode, x0: e.clientX, dx: 0 });
     onSelect(id);
   };
-  const moveP = (e: RPointerEvent) => { if (drag) setDrag({ ...drag, dx: e.clientX - drag.x0 }); };
+  const moveP = (e: RPointerEvent) => { const d = dragRef.current; if (d) setDrag({ ...d, dx: e.clientX - d.x0 }); };
   const up = () => {
+    const drag = dragRef.current;
     if (!drag) return;
     const c = main.clips.find((x) => x.id === drag.id) ?? text?.clips.find((x) => x.id === drag.id);
     if (c && Math.abs(drag.dx) > 4) {

@@ -30,7 +30,12 @@ try {
     const d = JSON.parse(m.data);
     if (d.id && pend[d.id]) { pend[d.id](d); delete pend[d.id]; }
     if (d.method === "Runtime.exceptionThrown") errors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text);
-    if (d.method === "Runtime.consoleAPICalled" && d.params.type === "error") errors.push(d.params.args.map((a) => a.value || a.description).join(" "));
+    if (d.method === "Runtime.consoleAPICalled" && d.params.type === "error") {
+      const msg = d.params.args.map((a) => a.value || a.description).join(" ");
+      // Emscripten's own notice when a wasm download is cut off (e.g. by a page reload) and it
+      // retries another way: the retry is the designed behaviour, not a failure
+      if (!/falling back to ArrayBuffer instantiation/.test(msg)) errors.push(msg);
+    }
   };
   const send = (method, params = {}) => new Promise((r) => { const i = ++id; pend[i] = r; ws.send(JSON.stringify({ id: i, method, params })); });
   await send("Runtime.enable"); await send("Page.enable"); await send("DOM.enable");
@@ -51,7 +56,15 @@ try {
       const r = await send("Runtime.evaluate", { expression: st.eval, awaitPromise: true, returnByValue: true });
       const v = r.result?.result?.value ?? r.result?.exceptionDetails?.exception?.description;
       console.log((st.log || "eval") + ":", typeof v === "string" ? v : JSON.stringify(v));
-      if (st.expect && !(typeof v === "string" && new RegExp(st.expect).test(v))) { failed = true; console.log("  FAIL: expected /" + st.expect + "/"); }
+      if (st.expect && !(typeof v === "string" && new RegExp(st.expect).test(v))) {
+        failed = true;
+        console.log("  FAIL: expected /" + st.expect + "/");
+        // evidence for the failure: what the screen showed, and a screenshot
+        const why = await send("Runtime.evaluate", { expression: "location.hash + ' || ' + document.body.innerText.replace(/\\n+/g, ' | ').slice(0, 500)", returnByValue: true });
+        console.log("  SCREEN: " + (why.result?.result?.value ?? "(page not responding)"));
+        const shot = await send("Page.captureScreenshot", { format: "png" });
+        if (shot.result) { const f = path.join(shots, `FAIL_${path.basename(process.argv[2], ".json")}_${plan.steps.indexOf(st)}.png`); fs.writeFileSync(f, Buffer.from(shot.result.data, "base64")); console.log("  SHOT: " + f); }
+      }
     }
     if (st.shot) {
       const r = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: !!st.full });
