@@ -6,9 +6,9 @@ a phone. "Done" means its tests pass, not just that code exists.
 | Phase | Scope | Status |
 |---|---|---|
 | 0 | Device test: capabilities, live GPU grade, 10 s export | done |
-| 1 | App shell, media upload and probing, projects on the device, timeline schema v1, docs, tests | done (this PR) |
-| 2 | Media analysis: scene changes, motion, blur, brightness, composition, faces, subjects, audio | next |
-| 3 | Template schema + adaptation engine | |
+| 1 | App shell, media upload and probing, projects on the device, timeline schema v1, docs, tests | done |
+| 2 | Media analysis: scene changes, motion, blur, brightness, composition, faces, subjects, audio | done (this PR) |
+| 3 | Template schema + adaptation engine | next |
 | 4 | Automatic timeline generation | |
 | 5 | Compositor + effect library (20+ effects, transitions, motion, typography, grading) | |
 | 6 | Music: beat detection, cut-to-beat, user audio, CC0 library | |

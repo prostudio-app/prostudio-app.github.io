@@ -19,7 +19,21 @@ There is no network API: the engine is a set of TypeScript modules that run on t
 - `listProjects()`, `getProject(id)`, `createProject(name, aspect?)`, `saveProject(p)`,
   `deleteProject(id)` — saving refuses invalid timelines.
 - `listMedia(projectId)`, `addMedia(projectId, file, probed)`, `removeMedia(mediaId)`,
-  `getFile(mediaId)`, `getThumbnail(mediaId)`.
+  `getFile(mediaId)`, `getThumbnail(mediaId)`, `updateMedia(item)`.
+
+## analysis/analyze.ts (phase 2)
+- `analyzeMedia(blob, kind, onProgress?): Promise<MediaAnalysis>`. It returns brightness, contrast,
+  sharpness, colourfulness, motion, quality (0–100), focal point (from a face, a detected subject
+  or picture detail), thirds score, scene changes, best moments, faces, subjects, a category
+  (people/animals/food/vehicles/objects/scenery), per-sample curves and audio loudness.
+- `ANALYSIS_VERSION`: results with an older version are recomputed.
+
+## analysis/stats.ts
+Pure picture maths: `toGray`, `meanStd`, `sharpness`, `colorfulness`, `histogram`,
+`histDistance`, `frameDiff`, `focalPoint`, `sceneChanges`, `frameQuality`, `bestMoments`.
+
+## analysis/vision.ts
+- `detect(canvas)`: faces and objects (MediaPipe face detector + EfficientDet-Lite0, on the device).
 
 ## render/grader.ts
 - `createGrader(canvas, prefer = "auto"): Promise<Grader>` — `grader.render(source, settings)`,

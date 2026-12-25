@@ -5,6 +5,7 @@
  */
 import { createEmptyTimeline, validateTimeline, type AspectRatio, type Timeline } from "../schema/timeline";
 import type { ProbedMedia } from "../media/probe";
+import type { MediaAnalysis } from "../analysis/analyze";
 import { newId } from "../util/id";
 
 export interface MediaItem extends Omit<ProbedMedia, "thumbnail"> {
@@ -13,6 +14,8 @@ export interface MediaItem extends Omit<ProbedMedia, "thumbnail"> {
   addedAt: number;
   /** order in the project's media list */
   order: number;
+  /** filled in by the analysis engine after import (phase 2) */
+  analysis?: MediaAnalysis;
 }
 
 export interface Project {
@@ -32,6 +35,8 @@ export interface ProjectStore {
   listMedia(projectId: string): Promise<MediaItem[]>;
   addMedia(projectId: string, file: File, probed: ProbedMedia): Promise<MediaItem>;
   removeMedia(mediaId: string): Promise<void>;
+  /** save changed facts about a media item (for example its analysis) */
+  updateMedia(item: MediaItem): Promise<void>;
   getFile(mediaId: string): Promise<Blob | null>;
   getThumbnail(mediaId: string): Promise<Blob | null>;
 }
@@ -134,6 +139,14 @@ export class IndexedDBProjectStore implements ProjectStore {
   async removeMedia(mediaId: string): Promise<void> {
     const t = await this.tx(["media", "files", "thumbs"], "readwrite");
     for (const s of ["media", "files", "thumbs"] as const) t.objectStore(s).delete(mediaId);
+    await done(t);
+  }
+
+  async updateMedia(item: MediaItem): Promise<void> {
+    const t = await this.tx(["media"], "readwrite");
+    const exists = await req(t.objectStore("media").getKey(item.id));
+    if (exists === undefined) return; // removed meanwhile: don't bring it back
+    t.objectStore("media").put(item);
     await done(t);
   }
 
