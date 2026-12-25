@@ -15,6 +15,7 @@ const DeviceCheck = lazy(() => import("./screens/DeviceCheck").then((m) => ({ de
 export function App() {
   const route = useRoute();
   if (route.name === "project") return <ProjectScreen key={route.id} id={route.id} />;
+  if (route.name === "library") return <Suspense fallback={<div className="p-6 text-muted">Loading…</div>}><TemplatesScreen key="library" /></Suspense>;
   if (route.name === "templates") return <Suspense fallback={<div className="p-6 text-muted">Loading…</div>}><TemplatesScreen key={route.id} id={route.id} /></Suspense>;
   if (route.name === "edit") return <Suspense fallback={<div className="p-6 text-muted">Loading…</div>}><EditScreen key={route.id} id={route.id} /></Suspense>;
   if (route.name === "editor") return <Suspense fallback={<div className="p-6 text-muted">Loading…</div>}><EditorScreen key={route.id} id={route.id} /></Suspense>;

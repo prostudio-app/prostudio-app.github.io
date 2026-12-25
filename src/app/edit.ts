@@ -1,3 +1,4 @@
+import { summarize, textIdeas } from "../core/ai/text";
 import type { EditSettings, MediaItem, Project } from "../core/storage/projects";
 import type { AdaptMedia, AdaptResult } from "../core/adapt/adapt";
 import { adaptTemplate } from "../core/adapt/adapt";
@@ -23,6 +24,12 @@ export const musicStyle = (t: TemplateDef, edit: EditSettings): MusicStyle | nul
   return m.kind === "auto" ? styleFor(t.categories) : m.kind === "generated" ? m.style : null;
 };
 
+/** Caption and chapter lines: the user's own, or ideas generated from the media and the template. */
+export function textFor(t: TemplateDef, media: MediaItem[], edit: EditSettings): { captions: string[]; chapters: string[] } {
+  const ideas = textIdeas(summarize(usableMedia(media).map((m) => m.analysis)), t.categories[0], edit.seed);
+  return { captions: edit.captions?.length ? edit.captions : ideas.captions, chapters: edit.chapters?.length ? edit.chapters : ideas.story };
+}
+
 export async function generateEdit(project: Project, media: MediaItem[], edit: EditSettings): Promise<{ project: Project; result: AdaptResult }> {
   const t = templateById(edit.templateId);
   if (!t) throw new Error(`Unknown template ${edit.templateId}`);
@@ -37,7 +44,7 @@ export async function generateEdit(project: Project, media: MediaItem[], edit: E
   const dropsMs = music.kind === "upload" ? (music.dropsMs ?? []).map((d) => d + off) : style0 ? Array.from({ length: 12 }, (_, i) => Math.round((4 + i * 16) * beat)) : [];
   const result = adaptTemplate(t, usableMedia(media), {
     output: project.timeline.output, seed: edit.seed, pins: { ...edit.locked, ...edit.pins }, includeAll: edit.includeAll, title: edit.title, outro: edit.outro, beatsMs,
-    targetDurationMs: edit.durationMs ?? undefined, dropsMs,
+    targetDurationMs: edit.durationMs ?? undefined, dropsMs, ...textFor(t, media, edit), keepOrder: edit.keepOrder,
   });
   const tl = result.timeline;
   const style = musicStyle(t, edit);

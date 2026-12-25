@@ -42,8 +42,12 @@ export interface AdaptOptions {
   targetDurationMs?: number;
   /** big moments in the music (ms): the cut nearest each one gets an impactful transition */
   dropsMs?: number[];
-  /** lines for caption/chapter text slots (generated ideas, editable) */
+  /** lines for caption text slots (generated ideas, editable) */
   captions?: string[];
+  /** lines for chapter text slots (storytelling sequence, editable); captions are used if absent */
+  chapters?: string[];
+  /** keep the user's media order through the middle of the edit (opener, hero and closer still pick the best) */
+  keepOrder?: boolean;
 }
 
 /** What the engine decided for one scene, for the storyboard and for tests. */
@@ -287,6 +291,14 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
     used.set(best!.id, (used.get(best!.id) ?? 0) + 1);
   }
 
+  // the user's own order: the middle scenes take their media in list order (a story told in sequence)
+  if (opts.keepOrder) {
+    const rank = new Map(media.map((m, i) => [m.id, i]));
+    const mid = instances.map((_, k) => k).filter((k) => !["opener", "hero", "closer"].includes(instances[k].def.role) && !opts.pins?.[instances[k].instanceId]);
+    const sorted = mid.map((k) => assigned[k]!).sort((x, y) => rank.get(x.id)! - rank.get(y.id)!);
+    mid.forEach((k, i) => { assigned[k] = sorted[i]; });
+  }
+
   // ---- build the timeline
   const tl = createEmptyTimeline(out.aspect, out.fps);
   tl.output = { ...out };
@@ -364,13 +376,15 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
 
   // ---- text: title over the opener, outro over the closer, captions/chapters over marked scenes
   const texts: Clip[] = [];
-  let capIdx = 0;
+  const idx = { caption: 0, chapter: 0 };
   const captions = (opts.captions ?? []).filter((c) => c.trim());
+  const chapters = (opts.chapters ?? []).filter((c) => c.trim());
   instances.forEach((ins, k) => {
     const td = ins.def.text;
     if (!td) return;
     const content = td.slot === "title" ? opts.title : td.slot === "outro" ? opts.outro
-      : (td.slot === "caption" || td.slot === "chapter") && captions.length ? captions[capIdx++ % captions.length] : undefined;
+      : td.slot === "chapter" && chapters.length ? chapters[idx.chapter++ % chapters.length]
+        : (td.slot === "caption" || td.slot === "chapter") && captions.length ? captions[idx.caption++ % captions.length] : undefined;
     if (!content?.trim()) return;
     // text enters on the beat after the cut and leaves a little before the next one
     const s = bounds[k] + Math.round(beatMs * (td.slot === "title" ? 0.5 : 0.25)), e = bounds[k + 1] - Math.round(beatMs * 0.25);

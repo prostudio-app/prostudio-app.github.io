@@ -35,6 +35,11 @@ export interface EditSettings {
   manual?: boolean;
   /** the total length the user chose (ms), or null/absent for "the template decides" */
   durationMs?: number | null;
+  /** caption and chapter lines; absent = generated from the media and the template */
+  captions?: string[];
+  chapters?: string[];
+  /** keep the media list order through the middle of the edit */
+  keepOrder?: boolean;
 }
 
 export type MusicChoice =

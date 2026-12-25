@@ -284,3 +284,14 @@ describe("beat drops in the edit", () => {
     expect(["velocity", "flash", "cinematicZoom", "zoomPunch"]).toContain(x.type);
   });
 });
+
+describe("keep my order", () => {
+  it("middle scenes follow the media list order", () => {
+    const media = tenAndFive();
+    const r = adaptTemplate(templateById("fx-wanderlust")!, media, { output: out, keepOrder: true, seed: 3 });
+    const rank = new Map(media.map((m, i) => [m.id, i]));
+    const mid = r.plan.filter((p) => !["opener", "hero", "closer"].includes(p.role)).map((p) => rank.get(p.mediaId)!);
+    expect(mid).toEqual([...mid].sort((a, b) => a - b));
+    expect(validateTimeline(r.timeline)).toEqual([]);
+  });
+});

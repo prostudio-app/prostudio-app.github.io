@@ -294,3 +294,29 @@ export function moveClipStart(tl0: Timeline, clipId: string, startMs: number): T
   c.startMs = Math.max(0, Math.min(Math.round(startMs), total - c.durationMs));
   return tl;
 }
+
+/** Add a text clip (title, caption, lower third…) at `startMs`. */
+export function addText(tl0: Timeline, startMs: number, durationMs: number, text: NonNullable<Clip["text"]>): Timeline {
+  const tl = clone(tl0);
+  const total = timelineDurationMs({ ...tl, tracks: [mainOf(tl)] });
+  const d = Math.max(MIN_CLIP_MS, Math.min(durationMs, total));
+  const s = Math.max(0, Math.min(Math.round(startMs), total - d));
+  trackOf(tl, "text", "text").clips.push({ ...baseClip(s, d), fit: "contain", id: `t${newId().slice(0, 8)}`, text });
+  return reflow(tl);
+}
+
+/** Merge styling into a text clip (font, size, colour, position, alignment, background, shadow, outline, effect). */
+export function setTextStyle(tl0: Timeline, clipId: string, patch: Partial<NonNullable<NonNullable<Clip["text"]>["styleDef"]>>): Timeline {
+  const tl = clone(tl0), c = findClip(tl, clipId);
+  if (!c.text) throw new Error("not a text clip");
+  c.text = { ...c.text, styleDef: { ...c.text.styleDef, ...patch } };
+  return tl;
+}
+
+/** Move/resize an overlay layer's box (fractions of the frame). */
+export function setBox(tl0: Timeline, clipId: string, box: NonNullable<Clip["box"]>): Timeline {
+  const tl = clone(tl0), c = findClip(tl, clipId);
+  const w = Math.max(0.1, Math.min(1, box.w)), h = Math.max(0.1, Math.min(1, box.h));
+  c.box = { w, h, x: Math.max(0, Math.min(1 - w, box.x)), y: Math.max(0, Math.min(1 - h, box.y)) };
+  return tl;
+}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 /** Tiny hash router: GitHub Pages serves one file, so routes live after "#". */
-export type Route = { name: "home" } | { name: "project"; id: string } | { name: "templates"; id: string } | { name: "edit"; id: string } | { name: "editor"; id: string } | { name: "device" } | { name: "lab" };
+export type Route = { name: "home" } | { name: "project"; id: string } | { name: "templates"; id: string } | { name: "edit"; id: string } | { name: "editor"; id: string } | { name: "device" } | { name: "lab" } | { name: "library" };
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -14,6 +14,7 @@ export function parseRoute(hash: string): Route {
   }
   if (parts[0] === "device") return { name: "device" };
   if (parts[0] === "lab") return { name: "lab" };
+  if (parts[0] === "library") return { name: "library" };
   return { name: "home" };
 }
 
@@ -25,6 +26,7 @@ export const href = (r: Route): string => {
     case "editor": return `#/project/${encodeURIComponent(r.id)}/editor`;
     case "device": return "#/device";
     case "lab": return "#/lab";
+    case "library": return "#/library";
     default: return "#/";
   }
 };

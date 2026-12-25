@@ -12,7 +12,7 @@
    "expect": "empty state shown"
   },
   {
-   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"New video\")); if(!b) return 'NO BUTTON New video'; b.click(); return 'clicked New video'; })()",
+   "eval": "(()=>{const b=document.querySelector('[data-testid=new-video]'); if(!b) return 'NO BUTTON New video'; b.click(); return 'clicked New video'; })()",
    "log": "new"
   },
   {

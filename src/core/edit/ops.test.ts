@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { History, addAudio, addGenerator, addOverlay, deleteClip, moveClip, removeKeyframe, replaceMedia, setFades, setKeyframe, setLook, setMotion, setSpeed, setText, setTransition, setVolume, splitClip, toggleEffect, trimClip } from "./ops";
+import { History, addAudio, addGenerator, addOverlay, addText, setBox, setTextStyle, moveClipStart, deleteClip, moveClip, removeKeyframe, replaceMedia, setFades, setKeyframe, setLook, setMotion, setSpeed, setText, setTransition, setVolume, splitClip, toggleEffect, trimClip } from "./ops";
 import { adaptTemplate, type AdaptMedia } from "../adapt/adapt";
 import { templateById } from "../templates/library";
 import { ASPECTS, timelineDurationMs, validateTimeline, type Timeline } from "../schema/timeline";
@@ -212,6 +212,27 @@ describe("multitrack operations", () => {
     tl = removeKeyframe(tl, id, "rotation", 0.5);
     tl = removeKeyframe(tl, id, "rotation", 0);
     expect(main(tl)[1].keyframes.rotation).toBeUndefined();
+    expect(validateTimeline(tl)).toEqual([]);
+  });
+});
+
+describe("text, layer box and slide", () => {
+  it("adds a styled text clip, moves a layer box, slides a non-main clip", () => {
+    let tl = base();
+    const total = timelineDurationMs(tl);
+    tl = addText(tl, total - 500, 3000, { content: "Hello", style: "neonCity", animation: "fade", layout: "lowerThird" });
+    const t = tl.tracks.find((x) => x.kind === "text")!.clips.at(-1)!;
+    expect(t.startMs + t.durationMs).toBeLessThanOrEqual(total);
+    tl = setTextStyle(tl, t.id, { font: "Anton", size: 0.1, color: "#ff0", align: "left", outline: "#000", shadow: true, effect: "neon" });
+    expect(tl.tracks.find((x) => x.kind === "text")!.clips.at(-1)!.text!.styleDef).toMatchObject({ font: "Anton", effect: "neon" });
+    tl = addOverlay(tl, { id: "pip", kind: "image", name: "pip.jpg", width: 800, height: 800, durationMs: 0, hasAudio: false }, 0, 1500);
+    const o = tl.tracks.find((x) => x.kind === "overlay")!.clips[0];
+    tl = setBox(tl, o.id, { x: 0.9, y: -1, w: 0.5, h: 0.5 });
+    expect(tl.tracks.find((x) => x.kind === "overlay")!.clips[0].box).toEqual({ x: 0.5, y: 0, w: 0.5, h: 0.5 });
+    tl = moveClipStart(tl, o.id, 99_999);
+    const o2 = tl.tracks.find((x) => x.kind === "overlay")!.clips[0];
+    expect(o2.startMs + o2.durationMs).toBe(total);
+    expect(moveClipStart(tl, main(tl)[0].id, 500)).toBe(tl); // main clips are reordered, not slid
     expect(validateTimeline(tl)).toEqual([]);
   });
 });
