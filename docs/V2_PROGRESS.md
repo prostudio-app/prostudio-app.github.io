@@ -17,5 +17,5 @@ Decisions (user said "complete everything", recommended options taken):
 | 5 Transitions + effects + photo animation | done (20 transitions, 21 effects, subject cut-out 2.5D, mixed palettes; lab test) |
 | 6 Text library | done (37 animations, 17 styles, 6 layouts, 8 OFL fonts) |
 | 7 AI assistance | done in engine (drops, text ideas, assistant); UI in step 8 |
-| 8 UI redesign + multitrack + export 2K | in progress |
-| 9 Quality validation + 12 flagship templates | |
+| 8 UI redesign + multitrack + export 2K | done |
+| 9 Quality validation + 13 flagship templates | flagships built; export checks automated (p10_quality); awaiting the user's approval of each exported video |

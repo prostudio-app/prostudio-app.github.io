@@ -4,7 +4,7 @@ import type { AdaptMedia, AdaptResult } from "../core/adapt/adapt";
 import { adaptTemplate } from "../core/adapt/adapt";
 import { templateById } from "../core/templates/library";
 import { beatGrid } from "../core/audio/beats";
-import { generateMusic, styleFor, type MusicStyle } from "../core/audio/generate";
+import { generateMusic, styleFor, type MusicStyle, generatedDrops } from "../core/audio/generate";
 import type { SoundSources } from "../core/audio/mix";
 import type { AssetBlob, SubjectMaskData } from "../core/render/media-source";
 import type { TemplateDef } from "../core/templates/schema";
@@ -39,9 +39,8 @@ export async function generateEdit(project: Project, media: MediaItem[], edit: E
   const off = music.kind === "upload" ? music.offsetMs ?? 0 : 0;
   const beatsMs = music.kind === "upload" && song && music.beatsMs.length > 8 ? music.beatsMs.map((b) => b + off).filter((b) => b >= 0) : undefined;
   const style0 = musicStyle(t, edit);
-  const beat = 60000 / t.bpm;
-  // built-in music: the drums come in after the first bar, then every 16 beats a new section starts
-  const dropsMs = music.kind === "upload" ? (music.dropsMs ?? []).map((d) => d + off) : style0 ? Array.from({ length: 12 }, (_, i) => Math.round((4 + i * 16) * beat)) : [];
+  // built-in music: its drops are known exactly from the generator (drums in, section starts)
+  const dropsMs = music.kind === "upload" ? (music.dropsMs ?? []).map((d) => d + off) : style0 ? generatedDrops(style0, t.bpm, 10 * 60_000) : [];
   const result = adaptTemplate(t, usableMedia(media), {
     output: project.timeline.output, seed: edit.seed, pins: { ...edit.locked, ...edit.pins }, includeAll: edit.includeAll, title: edit.title, outro: edit.outro, beatsMs,
     targetDurationMs: edit.durationMs ?? undefined, dropsMs, ...textFor(t, media, edit), keepOrder: edit.keepOrder,

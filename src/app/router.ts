@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 /** Tiny hash router: GitHub Pages serves one file, so routes live after "#". */
-export type Route = { name: "home" } | { name: "project"; id: string } | { name: "templates"; id: string } | { name: "edit"; id: string } | { name: "editor"; id: string } | { name: "device" } | { name: "lab" } | { name: "library" };
+export type Route = { name: "home" } | { name: "project"; id: string } | { name: "templates"; id: string } | { name: "edit"; id: string } | { name: "editor"; id: string } | { name: "device" } | { name: "lab" } | { name: "library" } | { name: "qa"; id: string };
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -10,6 +10,7 @@ export function parseRoute(hash: string): Route {
     if (parts[2] === "templates") return { name: "templates", id };
     if (parts[2] === "edit") return { name: "edit", id };
     if (parts[2] === "editor") return { name: "editor", id };
+    if (parts[2] === "qa") return { name: "qa", id };
     return { name: "project", id };
   }
   if (parts[0] === "device") return { name: "device" };
@@ -27,6 +28,7 @@ export const href = (r: Route): string => {
     case "device": return "#/device";
     case "lab": return "#/lab";
     case "library": return "#/library";
+    case "qa": return `#/project/${encodeURIComponent(r.id)}/qa`;
     default: return "#/";
   }
 };

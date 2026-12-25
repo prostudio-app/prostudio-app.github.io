@@ -97,9 +97,23 @@ export async function generateMusic(style: MusicStyle, bpm: number, durationMs: 
       if (style !== "cinematic" && style !== "soft") [0, 0.5].forEach((h) => noiseHit(t + h * beat, 9000, 0.7, h ? 0.08 : 0.12, 0.05, "highpass"));
       if (style === "cinematic" && q === 3 && b % 2 === 1) noiseHit(t, 300, 2, 0.4, 0.35);
     }
+    // a new section every 4 bars: crash cymbal and a heavy kick on its downbeat (the music's "drops")
+    if (b > 0 && b % 4 === 0 && !ending) { noiseHit(t0, 5000, 1.1, 0.55, 1.6, "highpass"); kick(t0, 1.35); }
     if (ending) noiseHit(t0 + bar - 0.01, 6000, 0.5, 0.3, 1.2, "highpass");
   }
   master.gain.setValueAtTime(0.8, Math.max(0, sec - 2));
   master.gain.linearRampToValueAtTime(0.0001, sec);
   return ctx.startRendering();
+}
+
+/**
+ * The big moments of the built-in music (ms): where the drums come in after the one-bar intro
+ * (all styles but energetic, which starts with drums) and every 4-bar section start, which gets a
+ * crash and a heavy kick. Kept next to the generator so the two can't drift apart.
+ */
+export function generatedDrops(style: MusicStyle, bpm: number, durationMs: number): number[] {
+  const beat = 60000 / bpm, bars = Math.ceil(durationMs / (beat * 4));
+  const out: number[] = style === "energetic" ? [] : [Math.round(4 * beat)];
+  for (let b = 4; b < bars - 1; b += 4) out.push(Math.round(b * 4 * beat));
+  return out.filter((d) => d < durationMs);
 }
