@@ -15,3 +15,11 @@ clip, two phone-sized photos and a broken file. Screenshots go to `$TMPDIR/pro_s
 
 Limit: headless Chrome has no real GPU, so real WebGPU output and hardware encoding speed are
 checked on a phone.
+
+## Test media
+
+`run_e2e.mjs` runs `tests/make_media.sh` into `$MEDIA` when `$MEDIA/broken.mp4` is missing, which **overwrites** `set/photoNN.jpg` and `set/clipN.mp4` there. To use your own review media, put a `broken.mp4` in the folder first.
+
+## Template quality check
+
+`python3 tests/make_quality_plan.py [ids]` then `node tests/run_e2e.mjs p10`: exports each flagship and checks the MP4 (see docs/TEMPLATE_ENGINE.md). Contact sheets and MP4s land in the shots folder as `quality_<id>.jpg/.mp4`.
