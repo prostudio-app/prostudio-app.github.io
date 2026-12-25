@@ -299,6 +299,34 @@ void main() {
 }`;
 
 // ---- pass 3: bars + text overlay -------------------------------------------------------
+// ---- overlay layers: a photo/clip placed in a box (picture-in-picture, extra video tracks) ----
+const OVER_FS = COMMON + `
+uniform sampler2D uTex;
+uniform vec4 uBox;      // x, y, w, h of the box on screen (0..1, y down)
+uniform vec3 uRot;      // rotation (rad), opacity, corner radius (fraction of the short side)
+uniform float uMediaAspect;
+void main() {
+  float oa = uOut.x / uOut.y;
+  vec2 c = uBox.xy + uBox.zw * 0.5;
+  vec2 q = (vUv - c) * vec2(oa, 1.0);
+  float cs = cos(-uRot.x), sn = sin(-uRot.x);
+  q = mat2(cs, -sn, sn, cs) * q;
+  q /= vec2(oa, 1.0);
+  vec2 lp = q / uBox.zw + 0.5;           // 0..1 inside the box
+  if (any(lessThan(lp, vec2(0.0))) || any(greaterThan(lp, vec2(1.0)))) discard;
+  // rounded corners
+  vec2 px = lp * uBox.zw * vec2(oa, 1.0), size = uBox.zw * vec2(oa, 1.0);
+  float r = uRot.z * min(size.x, size.y);
+  vec2 d = max(abs(px - size * 0.5) - (size * 0.5 - r), 0.0);
+  float edge = 1.0 - smoothstep(r - 0.002, r, length(d));
+  // cover-fit the media inside the box
+  float ba = (uBox.z * oa) / uBox.w;
+  vec2 uv = lp;
+  if (uMediaAspect > ba) uv.x = 0.5 + (lp.x - 0.5) * ba / uMediaAspect; else uv.y = 0.5 + (lp.y - 0.5) * uMediaAspect / ba;
+  vec3 col = texture(uTex, clamp(uv, 0.0, 1.0)).rgb;
+  o = vec4(col, uRot.y * edge);
+}`;
+
 const FINAL_FS = COMMON + `
 uniform sampler2D uSrc;
 uniform sampler2D uText;
@@ -371,7 +399,8 @@ export class Compositor {
   readonly width: number;
   readonly height: number;
   private gl: WebGL2RenderingContext;
-  private progs: { clip: WebGLProgram; trans: WebGLProgram; final: WebGLProgram };
+  private progs: { clip: WebGLProgram; trans: WebGLProgram; final: WebGLProgram; over: WebGLProgram };
+  private overTex: WebGLTexture | null = null;
   private targets: Target[];
   private mediaTex: [WebGLTexture, WebGLTexture];
   private maskTex: [WebGLTexture, WebGLTexture];
@@ -389,7 +418,7 @@ export class Compositor {
     const gl = canvas.getContext("webgl2", { preserveDrawingBuffer: true, premultipliedAlpha: false, antialias: false, alpha: false }) as WebGL2RenderingContext | null;
     if (!gl) throw new Error("This device can't run the video engine (WebGL2 is not available).");
     this.gl = gl;
-    this.progs = { clip: this.program(CLIP_FS), trans: this.program(TRANS_FS), final: this.program(FINAL_FS) };
+    this.progs = { clip: this.program(CLIP_FS), trans: this.program(TRANS_FS), final: this.program(FINAL_FS), over: this.program(OVER_FS) };
     this.targets = [this.target(), this.target(), this.target()];
     this.mediaTex = [this.texture(), this.texture()];
     this.maskTex = [this.texture(), this.texture()];
@@ -565,6 +594,53 @@ export class Compositor {
       shown = tc;
     }
 
+    // overlay layers (extra video tracks, picture-in-picture photos/clips), drawn over the picture
+    const overlays: Clip[] = [];
+    let mainSeen = false;
+    for (const tr of tl.tracks) {
+      if (tr.kind === "video" && !mainSeen) { mainSeen = true; continue; }
+      if (tr.kind !== "video" && tr.kind !== "overlay") continue;
+      for (const oc of tr.clips) if (oc.assetId && timeMs >= oc.startMs && timeMs < oc.startMs + oc.durationMs) overlays.push(oc);
+    }
+    for (const oc of overlays) {
+      const asset = tl.assets[oc.assetId!];
+      const src = asset?.kind === "video" ? sourceTimeMs(oc, timeMs, asset.durationMs) : 0;
+      const f = await media.frame(oc.assetId!, src, oc.id);
+      if (!f) { if (strict) throw new Error(`Couldn't read "${asset?.name ?? oc.assetId}".`); continue; }
+      this.overTex ??= this.texture();
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.overTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, f.image);
+      const lc = Math.max(0, Math.min(1, (timeMs - oc.startMs) / oc.durationMs));
+      const pose = poseAt(oc.keyframes, lc);
+      const box = oc.box ?? { x: 0, y: 0, w: 1, h: 1 };
+      // fades in/out (ms) and keyframed opacity
+      const fadeIn = oc.fadeInMs ? Math.min(1, (timeMs - oc.startMs) / oc.fadeInMs) : 1;
+      const fadeOut = oc.fadeOutMs ? Math.min(1, (oc.startMs + oc.durationMs - timeMs) / oc.fadeOutMs) : 1;
+      const w = box.w * pose.scale, h = box.h * pose.scale;
+      const bx = box.x + pose.x + (box.w - w) / 2, by = box.y + pose.y + (box.h - h) / 2;
+      gl.enable(gl.BLEND);
+      if (oc.blend === "add") gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      else if (oc.blend === "screen") gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
+      else if (oc.blend === "multiply") gl.blendFunc(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA);
+      else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      this.draw(this.progs.over, shown.fbo, [this.overTex], (u) => {
+        gl.uniform1i(u("uTex"), 0);
+        gl.uniform4f(u("uBox"), bx, by, w, h);
+        gl.uniform3f(u("uRot"), (pose.rotation * Math.PI) / 180, Math.max(0, Math.min(1, pose.opacity * fadeIn * fadeOut)), box.w < 1 || box.h < 1 ? 0.06 : 0);
+        gl.uniform1f(u("uMediaAspect"), f.width / f.height);
+      });
+      gl.disable(gl.BLEND);
+    }
+    // generated overlays (particles, bokeh, flares…) on overlay tracks add to the final-pass effects
+    const gen = new Map<string, number>();
+    for (const tr of tl.tracks) if (tr.kind === "overlay") for (const oc of tr.clips) {
+      if (!oc.generator || timeMs < oc.startMs || timeMs >= oc.startMs + oc.durationMs) continue;
+      const lc = (timeMs - oc.startMs) / oc.durationMs;
+      const fade = Math.min(1, lc / 0.1, (1 - lc) / 0.1);
+      const kind = oc.generator.type === "confetti" ? "particles" : oc.generator.type === "lightSweep" ? "lensFlare" : oc.generator.type;
+      gen.set(kind, Math.max(gen.get(kind) ?? 0, num(oc.generator.params.amount, 0.6) * fade));
+    }
+
     // cinema bars from the clip on screen (the incoming one during a transition)
     const top = act.b && act.transition && act.progress > 0.5 ? act.b.clip : act.a?.clip;
     const lb = top?.effects.find((e) => e.type === "letterbox");
@@ -590,8 +666,9 @@ export class Compositor {
       gl.uniform1f(u("uBars"), bars);
       gl.uniform1f(u("uHasText"), hasText ? 1 : 0);
       const ov = new Map((top?.effects ?? []).map((e) => [e.type, e]));
-      gl.uniform4f(u("uOv1"), num(ov.get("lensFlare")?.params.amount, 0), num(ov.get("lensFlare")?.params.hue, 35) / 360, num(ov.get("particles")?.params.amount, 0), num(ov.get("particles")?.params.hue, 45) / 360);
-      gl.uniform4f(u("uOv2"), num(ov.get("bokeh")?.params.amount, 0), num(ov.get("bokeh")?.params.hue, 30) / 360, num(ov.get("dust")?.params.amount, 0), num(ov.get("vintage")?.params.amount, 0));
+      const amt = (k: string) => Math.max(num(ov.get(k)?.params.amount, 0), gen.get(k) ?? 0);
+      gl.uniform4f(u("uOv1"), amt("lensFlare"), num(ov.get("lensFlare")?.params.hue, 35) / 360, amt("particles"), num(ov.get("particles")?.params.hue, 45) / 360);
+      gl.uniform4f(u("uOv2"), amt("bokeh"), num(ov.get("bokeh")?.params.hue, 30) / 360, amt("dust"), num(ov.get("vintage")?.params.amount, 0));
       gl.uniform1f(u("uT"), timeMs / 1000);
     });
   }
@@ -612,6 +689,7 @@ export class Compositor {
     for (const t of this.targets) { gl.deleteFramebuffer(t.fbo); gl.deleteTexture(t.tex); }
     for (const t of [...this.mediaTex, ...this.maskTex, this.textTex]) gl.deleteTexture(t);
     for (const p of Object.values(this.progs)) gl.deleteProgram(p);
+    if (this.overTex) gl.deleteTexture(this.overTex);
   }
 }
 

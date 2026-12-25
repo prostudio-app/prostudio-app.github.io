@@ -9,7 +9,7 @@ import { timelineDurationMs } from "../schema/timeline";
 import { Compositor } from "../render/compositor";
 import { BlobMediaSource, type AssetBlob } from "../render/media-source";
 
-export type ExportQuality = "720p" | "1080p" | "4K";
+export type ExportQuality = "720p" | "1080p" | "2K" | "4K";
 export interface ExportOptions {
   quality: ExportQuality;
   fps: 24 | 30 | 60;
@@ -21,7 +21,7 @@ export interface ExportOptions {
 }
 export interface ExportResult { file: File; width: number; height: number; fps: number; codec: string; frames: number; seconds: number; elapsed: number; audio: boolean; notes: string[] }
 
-const SHORT_EDGE: Record<ExportQuality, number> = { "720p": 720, "1080p": 1080, "4K": 2160 };
+const SHORT_EDGE: Record<ExportQuality, number> = { "720p": 720, "1080p": 1080, "2K": 1440, "4K": 2160 };
 
 /** Output size for a quality step: the short edge set by the step, the shape from the timeline. */
 export function exportSize(tl: Timeline, q: ExportQuality): { width: number; height: number } {
@@ -38,7 +38,7 @@ export async function exportTimeline(tl: Timeline, assets: (id: string) => Promi
   // fall back gracefully when the phone can't encode what was asked
   if (codec === "hevc" && !(await canEncodeVideo("hevc", size))) { notes.push("HEVC isn't supported here: used H.264."); codec = "avc"; }
   while (!(await canEncodeVideo(codec, size)) && quality !== "720p") {
-    const lower: ExportQuality = quality === "4K" ? "1080p" : "720p";
+    const lower: ExportQuality = quality === "4K" ? "2K" : quality === "2K" ? "1080p" : "720p";
     notes.push(`${quality} isn't supported here: used ${lower}.`);
     quality = lower;
     size = exportSize(tl, quality);
@@ -55,7 +55,7 @@ export async function exportTimeline(tl: Timeline, assets: (id: string) => Promi
   const comp = new Compositor(canvas, size.width, size.height);
   const media = new BlobMediaSource(assets, Math.max(size.width, size.height));
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
-  const video = new CanvasSource(canvas, { codec, bitrate: quality === "4K" ? QUALITY_VERY_HIGH : QUALITY_HIGH, keyFrameInterval: 2 });
+  const video = new CanvasSource(canvas, { codec, bitrate: quality === "4K" || quality === "2K" ? QUALITY_VERY_HIGH : QUALITY_HIGH, keyFrameInterval: 2 });
   output.addVideoTrack(video, { frameRate: opts.fps });
   let audioSrc: AudioBufferSource | null = null;
   if (opts.audio) {

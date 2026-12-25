@@ -281,10 +281,10 @@ export function EditScreen({ id }: { id: string }) {
         <Card className="scroll-mt-20">
           <h2 className="mb-3 font-semibold" id="export">Export</h2>
           <div className="space-y-2 text-sm">
-            {([["Quality", ["720p", "1080p", "4K"], quality, setQuality], ["Frame rate", [24, 30, 60], fps, setFps], ["Format", ["avc", "hevc"], codec, setCodec]] as const).map(([label, opts, val, set]) => (
+            {([["Quality", ["720p", "1080p", "2K", "4K"], quality, setQuality], ["Frame rate", [24, 30, 60], fps, setFps], ["Format", ["avc", "hevc"], codec, setCodec]] as const).map(([label, opts, val, set]) => (
               <div key={label} className="flex items-center gap-2">
                 <span className="w-24 text-muted">{label}</span>
-                <div className="grid flex-1 grid-cols-3 gap-1.5">
+                <div className="grid flex-1 grid-cols-4 gap-1.5">
                   {opts.map((o) => (
                     <button key={String(o)} onClick={() => (set as (v: typeof o) => void)(o)} data-testid={`opt-${o}`}
                       className={`rounded-xl border py-2 font-semibold ${val === o ? "border-accent bg-accent/15" : "border-line bg-panel2"}`}>{o === "avc" ? "H.264" : o === "hevc" ? "HEVC" : typeof o === "number" ? `${o} fps` : o}</button>

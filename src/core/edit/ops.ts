@@ -4,7 +4,7 @@
  * is re-flowed: clips follow each other, overlapping exactly by their transition, never leaving a
  * gap. A transition belongs to the clip it leads INTO, so it travels with that clip when moved.
  */
-import type { Clip, EffectRef, Keyframe, Keyframes, Speed, Timeline, Transition } from "../schema/timeline";
+import type { Clip, EffectRef, Keyframe, Keyframes, Speed, Timeline, Track, Transition } from "../schema/timeline";
 import { speedIntegral, valueAt } from "../render/timeline-math";
 import { timelineDurationMs } from "../schema/timeline";
 import { MOTIONS } from "../templates/motion";
@@ -215,4 +215,82 @@ export class History {
   redo(): boolean { const f = this.future.pop(); if (!f) return false; this.past.push(this.current); this.current = f; return true; }
   get canUndo() { return this.past.length > 0; }
   get canRedo() { return this.future.length > 0; }
+}
+
+// ---- v2 multitrack operations -----------------------------------------------------------
+
+const trackOf = (tl: Timeline, kind: Track["kind"], id: string): Track => {
+  let t = tl.tracks.find((x) => x.id === id);
+  if (!t) { t = { id, kind, clips: [] }; tl.tracks.push(t); }
+  return t;
+};
+const baseClip = (startMs: number, durationMs: number): Omit<Clip, "id"> => ({ startMs, durationMs, source: { inMs: 0, speed: 1 }, fit: "cover", focal: { x: 0.5, y: 0.5 }, keyframes: {}, effects: [] });
+
+/** Place a photo or clip on an overlay layer: picture-in-picture (a box) or full frame (B-roll). */
+export function addOverlay(tl0: Timeline, asset: Timeline["assets"][string], startMs: number, durationMs: number, box = { x: 0.55, y: 0.06, w: 0.4, h: 0.3 }): Timeline {
+  const tl = clone(tl0);
+  tl.assets[asset.id] = asset;
+  trackOf(tl, "overlay", "overlay").clips.push({ ...baseClip(startMs, durationMs), id: `o${newId().slice(0, 8)}`, assetId: asset.id, box, fadeInMs: 200, fadeOutMs: 200 });
+  return reflow(tl);
+}
+
+/** A generated overlay (particles, bokeh, lens flare, dust, confetti, light sweep) for a stretch of time. */
+export function addGenerator(tl0: Timeline, type: NonNullable<Clip["generator"]>["type"], startMs: number, durationMs: number, amount = 0.6): Timeline {
+  const tl = clone(tl0);
+  trackOf(tl, "overlay", "fx").clips.push({ ...baseClip(startMs, durationMs), id: `g${newId().slice(0, 8)}`, generator: { type, params: { amount } } });
+  return reflow(tl);
+}
+
+/** A sound (voice-over, effect, extra music) on an audio track. */
+export function addAudio(tl0: Timeline, asset: Timeline["assets"][string], startMs: number, durationMs?: number): Timeline {
+  const tl = clone(tl0);
+  tl.assets[asset.id] = asset;
+  const total = timelineDurationMs(tl);
+  const d = Math.max(MIN_CLIP_MS, Math.min(durationMs ?? asset.durationMs, total - startMs));
+  trackOf(tl, "audio", "audio").clips.push({ ...baseClip(startMs, d), id: `a${newId().slice(0, 8)}`, assetId: asset.id, volume: 1, fadeInMs: 300, fadeOutMs: 600 });
+  return reflow(tl);
+}
+
+export function setVolume(tl0: Timeline, clipId: string, volume: number): Timeline {
+  const tl = clone(tl0), c = findClip(tl, clipId);
+  c.volume = Math.max(0, Math.min(2, volume));
+  return tl;
+}
+
+export function setFades(tl0: Timeline, clipId: string, fadeInMs: number, fadeOutMs: number): Timeline {
+  const tl = clone(tl0), c = findClip(tl, clipId);
+  const max = Math.floor(c.durationMs / 2);
+  c.fadeInMs = Math.max(0, Math.min(max, Math.round(fadeInMs)));
+  c.fadeOutMs = Math.max(0, Math.min(max, Math.round(fadeOutMs)));
+  return tl;
+}
+
+/** Add or replace a keyframe on a property at clip time `t` (0..1). */
+export function setKeyframe(tl0: Timeline, clipId: string, prop: keyof Keyframes, t: number, value: number, ease: Keyframe["ease"] = "easeInOut"): Timeline {
+  const tl = clone(tl0), c = findClip(tl, clipId);
+  const tt = Math.max(0, Math.min(1, Math.round(t * 1000) / 1000));
+  const list = (c.keyframes[prop] ?? []).filter((k) => Math.abs(k.t - tt) > 0.005);
+  list.push({ t: tt, v: value, ease });
+  c.keyframes = { ...c.keyframes, [prop]: list.sort((a, b) => a.t - b.t) };
+  return tl;
+}
+
+export function removeKeyframe(tl0: Timeline, clipId: string, prop: keyof Keyframes, t: number): Timeline {
+  const tl = clone(tl0), c = findClip(tl, clipId);
+  const list = (c.keyframes[prop] ?? []).filter((k) => Math.abs(k.t - t) > 0.005);
+  const next = { ...c.keyframes };
+  if (list.length) next[prop] = list; else delete next[prop];
+  c.keyframes = next;
+  return tl;
+}
+
+/** Slide an overlay, text or audio clip to start at `startMs` (kept inside the edit). */
+export function moveClipStart(tl0: Timeline, clipId: string, startMs: number): Timeline {
+  const tl = clone(tl0);
+  const main = mainOf(tl);
+  if (main.clips.some((c) => c.id === clipId)) return tl0; // main-track clips are reordered, not slid
+  const c = findClip(tl, clipId);
+  const total = timelineDurationMs({ ...tl, tracks: [main] });
+  c.startMs = Math.max(0, Math.min(Math.round(startMs), total - c.durationMs));
+  return tl;
 }
