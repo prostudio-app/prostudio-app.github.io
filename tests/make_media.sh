@@ -16,4 +16,11 @@ rm -f "$OUT/_raw.mp4"
 "$FF" -nostdin -loglevel error -y -f lavfi -i "smptehdbars=size=3024x4032:rate=1:duration=1" -frames:v 1 -q:v 3 "$OUT/photo_port.jpg"
 # a file that claims to be a video but isn't: the app must refuse it with a readable message
 printf 'this is not a video' > "$OUT/broken.mp4"
+# analysis fixtures: hard cuts at 3 s and 6 s; a still clip; sharp/blurred/dark photos; a real face
+"$FF" -nostdin -loglevel error -y -f lavfi -i "smptebars=size=720x1280:rate=30:duration=3" -f lavfi -i "mandelbrot=size=720x1280:rate=30" -f lavfi -i "testsrc2=size=720x1280:rate=30:duration=3" \
+  -filter_complex "[1]trim=duration=3,setpts=PTS-STARTPTS[m];[0][m][2]concat=n=3:v=1[v]" -map "[v]" -c:v libx264 -pix_fmt yuv420p -preset veryfast "$OUT/cuts.mp4"
+"$FF" -nostdin -loglevel error -y -f lavfi -i "smptehdbars=size=720x1280:rate=30:duration=4" -c:v libx264 -pix_fmt yuv420p -preset veryfast "$OUT/still.mp4"
+"$FF" -nostdin -loglevel error -y -i "$OUT/photo_land.jpg" -vf "gblur=sigma=18" -q:v 3 "$OUT/photo_blur.jpg"
+"$FF" -nostdin -loglevel error -y -i "$OUT/photo_land.jpg" -vf "eq=brightness=-0.55:contrast=0.45" -q:v 3 "$OUT/photo_dark.jpg"
+cp "$(dirname "$0")/fixtures/face_lincoln.jpg" "$OUT/face.jpg"
 echo "test media in $OUT"

@@ -9,6 +9,18 @@ adding one.
 |---|---|---|---|
 | react, react-dom | 19.3.1 | MIT | UI |
 | mediabunny | 1.66.8 | MPL-2.0 | used unmodified; MPL is file-level: changes to its files would have to be published |
+| @mediapipe/tasks-vision | 1.5.0 | Apache-2.0 | face and object detection; its wasm engine is copied into the site at build time |
+
+## Models (shipped in public/models)
+
+| Model | Source | Licence |
+|---|---|---|
+| face_short.tflite (BlazeFace short range, float16) | Google MediaPipe model hub | Apache-2.0 |
+| efficientdet_lite0.tflite (int8, COCO labels) | Google MediaPipe model hub | Apache-2.0 |
+
+## Test fixtures (not shipped)
+
+- tests/fixtures/face_lincoln.jpg: Abraham Lincoln, 1863, by Alexander Gardner, public domain (Wikimedia Commons).
 
 ## Build and test tools (not shipped)
 
@@ -18,7 +30,7 @@ tailwindcss and @tailwindcss/vite 4.3.5 (MIT), vitest 5.1.2 (MIT), @types/react 
 
 ## Planned (to verify before use)
 
-- MediaPipe Tasks (faces, objects, interactive segmentation): Apache-2.0.
+- MediaPipe interactive segmentation (later phases): Apache-2.0.
 - Music library: CC0 / public-domain tracks only, each listed here with its source.
 - Sample media for template previews: CC0 or self-made only.
 

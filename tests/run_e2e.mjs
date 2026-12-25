@@ -10,17 +10,20 @@ const media = process.env.MEDIA || path.join(os.tmpdir(), "pro_studio_media");
 const run = (cmd, args, env = {}) => spawnSync(cmd, args, { cwd: root, stdio: "inherit", env: { ...process.env, ...env } });
 
 if (!fs.existsSync(path.join(media, "broken.mp4"))) run("bash", ["tests/make_media.sh"], { MEDIA: media });
-if (run("npx", ["vite", "build", "--logLevel", "warn"]).status !== 0) process.exit(1);
+if (run("npm", ["run", "build", "--silent", "--", "--logLevel", "warn"]).status !== 0) process.exit(1);
 
-const server = spawn("npx", ["vite", "preview", "--port", "8766", "--strictPort", "--host", "127.0.0.1"], { cwd: root, detached: true, stdio: "ignore" });
+// start vite directly (npx can take long on a busy machine) and keep its output for diagnosis
+const logPath = path.join(os.tmpdir(), "pro_studio_preview.log");
+const log = fs.openSync(logPath, "w");
+const server = spawn(path.join(root, "node_modules/.bin/vite"), ["preview", "--port", "8766", "--strictPort", "--host", "127.0.0.1"], { cwd: root, detached: true, stdio: ["ignore", log, log] });
 let failed = 0;
 try {
   let up = false;
-  for (let i = 0; i < 80 && !up; i++) {
+  for (let i = 0; i < 360 && !up; i++) { // up to 90 s
     await new Promise((r) => setTimeout(r, 250));
     try { up = (await fetch("http://127.0.0.1:8766/")).ok; } catch { /* starting */ }
   }
-  if (!up) throw new Error("preview server did not start");
+  if (!up) throw new Error("preview server did not start:\n" + fs.readFileSync(logPath, "utf8"));
   const only = process.argv[2];
   const plans = fs.readdirSync(path.join(root, "tests/e2e")).filter((f) => f.endsWith(".json") && !f.startsWith("_") && (!only || f.includes(only))).sort();
   for (const f of plans) {

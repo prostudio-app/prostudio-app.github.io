@@ -5,6 +5,7 @@ import { formatBytes, formatDuration, orientationOf } from "../../core/util/form
 import { store } from "../store";
 import { href, navigate } from "../router";
 import { BlobImage, Button, Card, TopBar } from "../components/ui";
+import type { MediaAnalysis } from "../../core/analysis/analyze";
 
 interface Tile { item: MediaItem; thumb: Blob | null }
 
@@ -17,6 +18,9 @@ export function ProjectScreen({ id }: { id: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [open, setOpen] = useState<string | null>(null);
+  const [analysing, setAnalysing] = useState<{ id: string; label: string } | null>(null);
+  const analysingRef = useRef(false);
+  const failed = useRef(new Set<string>()); // items whose analysis failed: not retried this visit
   const fileInput = useRef<HTMLInputElement>(null);
 
   const reload = useCallback(async () => {
@@ -28,6 +32,37 @@ export function ProjectScreen({ id }: { id: string }) {
   }, [id]);
 
   useEffect(() => { reload().catch((e) => setProblems([(e as Error).message])); }, [reload]);
+
+  // Analyse every item that has no (current) analysis, one at a time, in the background.
+  const analyseAll = useCallback(async () => {
+    if (analysingRef.current) return;
+    analysingRef.current = true;
+    try {
+      const { analyzeMedia, ANALYSIS_VERSION } = await import("../../core/analysis/analyze"); // loads the vision engine on first use
+      for (;;) {
+        const media = await store.listMedia(id);
+        const todo = media.filter((m) => (m.kind === "image" || m.kind === "video") && m.analysis?.version !== ANALYSIS_VERSION && !failed.current.has(m.id));
+        if (!todo.length) break;
+        const m = todo[0], left = todo.length;
+        setAnalysing({ id: m.id, label: `Analysing ${m.name} · ${left} left` });
+        const blob = await store.getFile(m.id);
+        if (!blob) break;
+        try {
+          const analysis = await analyzeMedia(blob, m.kind as "image" | "video", (pr) => setAnalysing({ id: m.id, label: `Analysing ${m.name} · ${Math.round(pr * 100)}% · ${left} left` }));
+          await store.updateMedia({ ...m, analysis });
+        } catch (e) {
+          failed.current.add(m.id); // keep the item usable without analysis, try the next one
+          setProblems((ps) => [...ps, `${m.name}: analysis failed (${(e as Error).message})`]);
+        }
+        await reload();
+      }
+    } finally {
+      analysingRef.current = false;
+      setAnalysing(null);
+    }
+  }, [id, reload]);
+
+  useEffect(() => { if (tiles.some((t) => t.item.kind !== "audio" && !t.item.analysis && !failed.current.has(t.item.id))) analyseAll(); }, [tiles, analyseAll]);
 
   const addFiles = async (files: FileList | File[]) => {
     const list = Array.from(files);
@@ -112,6 +147,7 @@ export function ProjectScreen({ id }: { id: string }) {
           <Button kind="primary" className="w-full" disabled={!!busy} onClick={() => fileInput.current?.click()}>
             {busy ?? "＋ Add photos & videos"}
           </Button>
+          {analysing && <p className="mt-2 truncate text-center text-xs text-accent2" data-testid="analysis-status">{analysing.label}</p>}
 
           {problems.length > 0 && (
             <ul className="mt-3 space-y-1 rounded-2xl border border-bad/40 bg-bad/10 p-3 text-sm text-bad" data-testid="problems">
@@ -133,6 +169,8 @@ export function ProjectScreen({ id }: { id: string }) {
                     <span className="absolute bottom-1 left-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-semibold backdrop-blur">
                       {item.kind === "video" ? `▶ ${formatDuration(item.durationMs)}` : "Photo"}
                     </span>
+                    {item.analysis && item.analysis.quality >= 70 && <span className="absolute right-1 top-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-semibold text-[#ffd166] backdrop-blur" title="High quality">★</span>}
+                    {analysing?.id === item.id && <span className="absolute inset-0 grid place-items-center bg-black/45 text-[11px] font-semibold">Analysing…</span>}
                   </button>
                 </li>
               ))}
@@ -152,6 +190,7 @@ export function ProjectScreen({ id }: { id: string }) {
                   {m.kind === "video" && <><dt>Format</dt><dd className="text-fg">{m.videoCodec ?? "?"}{m.rotation ? ` · turned ${m.rotation}°` : ""}</dd></>}
                   <dt>Size</dt><dd className="text-fg">{formatBytes(m.bytes)}</dd>
                 </dl>
+                {m.analysis ? <AnalysisView a={m.analysis} kind={m.kind} /> : <p className="mt-2 text-xs text-muted">{analysing?.id === m.id ? "Analysing…" : "Waiting for analysis…"}</p>}
                 <Button kind="danger" className="mt-3 w-full" onClick={() => remove(m.id)}>Remove from project</Button>
               </div>
             );
@@ -184,9 +223,38 @@ export function ProjectScreen({ id }: { id: string }) {
       <div className="safe-bottom fixed inset-x-0 bottom-0 z-20 border-t border-line bg-ink/90 backdrop-blur-xl">
         <div className="mx-auto max-w-2xl p-3">
           <Button kind="primary" className="w-full" disabled>Choose a template →</Button>
-          <p className="mt-1.5 text-center text-xs text-muted">Templates arrive in the next phases: analysis, then the template engine.</p>
+          <p className="mt-1.5 text-center text-xs text-muted">Media analysis is ready; the template engine arrives in phase 3.</p>
         </div>
       </div>
+    </div>
+  );
+}
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+const CATEGORY: Record<MediaAnalysis["category"], string> = { people: "People", animals: "Animals", food: "Food", vehicles: "Vehicles", objects: "Objects", scenery: "Scenery" };
+
+/** What the analysis engine found, in plain words. */
+function AnalysisView({ a, kind }: { a: MediaAnalysis; kind: string }) {
+  const motion = a.motion < 0.01 ? "Still" : a.motion < 0.04 ? "Gentle" : a.motion < 0.09 ? "Lively" : "Fast";
+  return (
+    <div className="mt-3 border-t border-line pt-3" data-testid="analysis">
+      <div className="mb-2 flex items-center gap-2">
+        <span className="text-xs font-semibold uppercase tracking-wider text-muted">Analysis</span>
+        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-line"><span className="block h-full grad" style={{ width: `${a.quality}%` }} /></span>
+        <span className="text-xs font-semibold" data-testid="quality">Quality {a.quality}</span>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-muted">
+        <dt>Content</dt><dd className="text-fg" data-testid="category">{CATEGORY[a.category]}{a.subjects.some((s) => s.score >= 0.6) ? ` · ${a.subjects.filter((s) => s.score >= 0.6).slice(0, 3).map((s) => s.label).join(", ")}` : ""}</dd>
+        <dt>Faces</dt><dd className="text-fg" data-testid="faces">{a.faces.count}</dd>
+        <dt>Light</dt><dd className="text-fg">{pct(a.brightness)} bright · contrast {pct(a.contrast * 3)}</dd>
+        <dt>Sharpness</dt><dd className="text-fg">{a.sharpness >= 1 ? "Sharp" : a.sharpness >= 0.3 ? "OK" : "Soft"} ({a.sharpness.toFixed(2)})</dd>
+        <dt>Subject at</dt><dd className="text-fg" data-testid="focal">{pct(a.focal.x)}, {pct(a.focal.y)} ({a.focal.source})</dd>
+        {kind === "video" && <><dt>Motion</dt><dd className="text-fg" data-testid="motion">{motion} ({a.motion.toFixed(3)})</dd></>}
+        {kind === "video" && <><dt>Scenes</dt><dd className="text-fg" data-testid="scenes">{a.scenesMs.length + 1}{a.scenesMs.length ? ` · cuts at ${a.scenesMs.map((t) => (t / 1000).toFixed(1) + "s").join(", ")}` : ""}</dd></>}
+        {kind === "video" && a.bestMoments[0] && <><dt>Best moment</dt><dd className="text-fg" data-testid="best">{(a.bestMoments[0].startMs / 1000).toFixed(1)}–{(a.bestMoments[0].endMs / 1000).toFixed(1)}s</dd></>}
+        {kind === "video" && <><dt>Sound level</dt><dd className="text-fg" data-testid="audio">{a.audio ? (a.audio.silent ? "Silent" : `peak ${a.audio.peakDb} dB`) : "No sound"}</dd></>}
+      </dl>
+      {a.vision === "unavailable" && <p className="mt-2 text-xs text-bad">Face and object detection couldn't start on this device.</p>}
     </div>
   );
 }

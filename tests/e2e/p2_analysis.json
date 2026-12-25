@@ -1,0 +1,79 @@
+{
+ "url": "http://127.0.0.1:8766/#/",
+ "load": 3000,
+ "steps": [
+  {
+   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"New video\")); if(!b) return 'NO BUTTON'; b.click(); return 'clicked'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<60000){ const v=(()=>{ try { return location.hash.startsWith('#/project/') && document.querySelector('[data-testid=media-summary]')?.textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "project",
+   "expect": "0 photos"
+  },
+  {
+   "files": {
+    "selector": "#add-media",
+    "paths": [
+     "${MEDIA}/cuts.mp4",
+     "${MEDIA}/still.mp4",
+     "${MEDIA}/portrait.mp4",
+     "${MEDIA}/photo_land.jpg",
+     "${MEDIA}/photo_blur.jpg",
+     "${MEDIA}/photo_dark.jpg",
+     "${MEDIA}/face.jpg"
+    ]
+   }
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<120000){ const v=(()=>{ try { return document.querySelector('[data-testid=media-grid]')?.children.length === 7 && document.querySelector('[data-testid=media-summary]').textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "imported",
+   "expect": "4 photos · 3 videos"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<30000){ const v=(()=>{ try { return document.querySelector('[data-testid=analysis-status]') && document.querySelector('[data-testid=analysis-status]').textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "analysis started",
+   "expect": "Analysing"
+  },
+  {
+   "wait": 1500,
+   "shot": "p2_analysing"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<400000){ const v=(()=>{ try { return !document.querySelector('[data-testid=analysis-status]') && 'done'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "analysis finished",
+   "expect": "done"
+  },
+  {
+   "eval": "\n(async()=>{\n  const all = await (async()=>{ const db=await new Promise((ok,bad)=>{const r=indexedDB.open('prostudio'); r.onsuccess=()=>ok(r.result); r.onerror=()=>bad(r.error);}); const all=await new Promise((ok)=>{const q=db.transaction('media').objectStore('media').getAll(); q.onsuccess=()=>ok(q.result);}); db.close(); return all; })();\n  const by = Object.fromEntries(all.map(m=>[m.name, m.analysis]));\n  const out = []; const ok = (c, msg) => out.push((c ? 'OK ' : 'BAD ') + msg);\n  const c = by['cuts.mp4'], s = by['still.mp4'], p = by['portrait.mp4'], L = by['photo_land.jpg'], B = by['photo_blur.jpg'], D = by['photo_dark.jpg'], F = by['face.jpg'];\n  ok(all.every(m=>m.analysis), 'all 7 analysed');\n  ok(c.scenesMs.length===2 && Math.abs(c.scenesMs[0]-3000)<=350 && Math.abs(c.scenesMs[1]-6000)<=350, 'cuts found at ' + c.scenesMs.join(',') + ' (want ~3000, ~6000)');\n  ok(s.scenesMs.length===0 && s.motion < 0.005, 'still clip: motion ' + s.motion + ', scenes ' + s.scenesMs.length);\n  ok(p.motion > s.motion + 0.005, 'moving clip motion ' + p.motion + ' > still ' + s.motion);\n  ok(p.audio && !p.audio.silent && p.audio.peakDb > -40, 'clip sound peak ' + (p.audio && p.audio.peakDb) + ' dB');\n  ok(!s.audio, 'still clip has no sound track');\n  ok(B.sharpness * 3 < L.sharpness && B.quality < L.quality, 'blur sharpness ' + B.sharpness + ' vs sharp ' + L.sharpness + ', quality ' + B.quality + ' < ' + L.quality);\n  ok(D.brightness < 0.2 && D.quality < L.quality, 'dark brightness ' + D.brightness + ', quality ' + D.quality + ' < ' + L.quality);\n  ok(F.faces.count >= 1 && F.category==='people' && F.focal.source==='face', 'face photo: ' + F.faces.count + ' face(s), ' + F.category + ', focal ' + F.focal.source + ' at ' + F.focal.x + ',' + F.focal.y);\n  ok(F.focal.y < 0.6, 'face focal point in the upper part: y=' + F.focal.y);\n  ok(c.bestMoments.length>0 && c.bestMoments.every(m=>!c.scenesMs.some(t=>t>m.startMs+150 && t<m.endMs-150)), 'best moments avoid cuts: ' + c.bestMoments.map(m=>m.startMs+'-'+m.endMs).join(' '));\n  ok(F.vision !== 'unavailable', 'vision engine: ' + F.vision);\n  return (out.every(x=>x.startsWith('OK')) ? 'ALL OK | ' : 'SOME BAD | ') + out.join(' | ');\n})()",
+   "log": "results",
+   "expect": "^ALL OK"
+  },
+  {
+   "eval": "(async()=>{ document.querySelectorAll('[data-testid=media-grid] button')[6].click(); await new Promise(r=>setTimeout(r,400)); document.querySelector('[data-testid=analysis]')?.scrollIntoView({block:'center'}); return document.querySelector('[data-testid=analysis]')?.innerText.replace(/\\n/g,' | ') ?? 'NO ANALYSIS PANEL'; })()",
+   "log": "face photo panel",
+   "expect": "Faces \\| 1"
+  },
+  {
+   "wait": 400,
+   "shot": "p2_face_details"
+  },
+  {
+   "eval": "(async()=>{ document.querySelectorAll('[data-testid=media-grid] button')[0].click(); await new Promise(r=>setTimeout(r,400)); document.querySelector('[data-testid=analysis]')?.scrollIntoView({block:'center'}); return document.querySelector('[data-testid=analysis]')?.innerText.replace(/\\n/g,' | ') ?? 'NO ANALYSIS PANEL'; })()",
+   "log": "cuts clip panel",
+   "expect": "Scenes \\| 3 · cuts at"
+  },
+  {
+   "wait": 400,
+   "shot": "p2_cuts_details"
+  },
+  {
+   "eval": "location.reload(); 'reloading'"
+  },
+  {
+   "wait": 4000,
+   "eval": "document.querySelector('[data-testid=media-grid]')?.children.length === 7 ? (document.querySelector('[data-testid=analysis-status]') ? 'RE-ANALYSING' : 'kept after reload') : 'GRID NOT READY'",
+   "log": "reload",
+   "expect": "kept after reload"
+  }
+ ]
+}

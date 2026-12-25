@@ -6,14 +6,15 @@
   "description": "Free, browser-based intelligent template video editor that runs on the device.",
   "license": "UNLICENSED",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "node scripts/copy-vendor.mjs && vite",
+    "build": "node scripts/copy-vendor.mjs && vite build",
     "preview": "vite preview --port 8766 --strictPort",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "node tests/run_e2e.mjs"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "^1.5.0",
     "mediabunny": "^1.66.8",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
