@@ -35,6 +35,22 @@ Pure picture maths: `toGray`, `meanStd`, `sharpness`, `colorfulness`, `histogram
 ## analysis/vision.ts
 - `detect(canvas)`: faces and objects (MediaPipe face detector + EfficientDet-Lite0, on the device).
 
+## effects/catalog.ts (phase 3)
+- `EFFECTS`: every transition, clip effect, grade and text animation a template may name, with its
+  parameter ranges and defaults. `checkEffect(name, params)`, `withDefaults(name, params)`.
+
+## templates/ (phase 3)
+- `schema.ts`: `TemplateDef`, `SceneDef`, `validateTemplate(t)`.
+- `motion.ts`: `MOTIONS` (camera-move keyframes), `followMotion(mediaAspect, outputAspect, flip)`.
+- `library.ts`: `TEMPLATES` (5 demo templates), `templateById(id)`.
+
+## adapt/adapt.ts (phase 3–4)
+- `adaptTemplate(template, media, { output, seed, pins, includeAll, title, outro, beatsMs })` →
+  `{ timeline, plan, durationMs }`. It sizes the edit to the media, scores and assigns media to
+  scenes, puts cuts on beats, centres transitions on beats, trims videos to their best window,
+  slows short clips to fit, crops with the focal point, and adds title and outro text.
+- `scoreFor`, `chooseWindow`, `averageSpeed` (used by tests and the storyboard).
+
 ## render/grader.ts
 - `createGrader(canvas, prefer = "auto"): Promise<Grader>` — `grader.render(source, settings)`,
   `grader.name` (`WebGPU`, `WebGPU (copy)` or `WebGL2`), `grader.destroy()`.

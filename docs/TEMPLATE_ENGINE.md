@@ -1,4 +1,7 @@
-# Template engine (design — built in phase 3)
+# Template engine (built in phase 3)
+
+Code: `src/core/templates/` (definitions, motion presets, library of 5) and `src/core/adapt/adapt.ts`
+(the adaptation engine). Tests: `src/core/adapt/adapt.test.ts`, `tests/e2e/p3_templates.json`.
 
 A template describes an edit **without any media in it**: scenes, rhythm, motion, transitions,
 grade, typography and how media should be chosen. The adaptation engine combines a template,
@@ -42,3 +45,15 @@ the user's analysed media and a song into a timeline (see TIMELINE_SCHEMA.md).
 7. **Too much media:** keep the best (or "include everything" lengthens the repeating scenes).
 8. **Emit** the timeline with `sceneId` on every clip, so replacing media later keeps the
    scene's animation.
+
+## As built
+
+- Scenes are measured in beats. Without music the template's bpm sets the grid; with music
+  (phase 6) `beatsMs` replaces it, and scene boundaries land on real beats.
+- A transition of *d* ms is centred on its beat: the outgoing clip runs *d/2* past the beat and the
+  incoming clip starts *d/2* before it, so the overlap equals the transition length.
+- Assignment order: hero, opener, closer, then the rest. Every item is used once before any reuse,
+  never the same item twice in a row, and pinned scenes ("your pick") keep the user's choice.
+- "Regenerate" changes the seed, and a seeded random term changes the choices among
+  similarly scored media.
+- Too-short clips are slowed to fit (never below 0.4×); past that the renderer holds the last frame.

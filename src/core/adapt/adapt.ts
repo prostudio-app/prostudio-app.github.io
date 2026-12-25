@@ -1,0 +1,269 @@
+/**
+ * Template adaptation engine: template + the user's analysed media + output format → timeline.
+ *
+ * 1. Size the edit: repeating scenes grow or shrink with the amount of media.
+ * 2. Score every media item for every scene (kind, motion, faces, quality, shape, length).
+ * 3. Assign media to scenes, most important scenes first; reuse only when media runs out.
+ * 4. Time everything on the beat grid; transitions straddle each beat.
+ * 5. Trim videos to their best window (inside a best moment, not across a scene cut).
+ * 6. Crop around the subject (focal point) and apply the scene's camera move.
+ * Pure and deterministic for a given seed, so it is unit-tested without a browser.
+ */
+import { createEmptyTimeline, type Clip, type EffectRef, type Keyframe, type OutputSpec, type Speed, type Timeline, type Transition } from "../schema/timeline";
+import type { MediaAnalysis } from "../analysis/analyze";
+import type { SceneDef, TemplateDef } from "../templates/schema";
+import { MOTIONS, followMotion } from "../templates/motion";
+import { withDefaults } from "../effects/catalog";
+
+export interface AdaptMedia {
+  id: string;
+  kind: "image" | "video";
+  name: string;
+  width: number;
+  height: number;
+  durationMs: number;
+  hasAudio: boolean;
+  analysis?: MediaAnalysis;
+}
+
+export interface AdaptOptions {
+  output: OutputSpec;
+  /** use every item, lengthening the repeating scenes, instead of only the best ones */
+  includeAll?: boolean;
+  /** different seeds give different (equally valid) edits: "regenerate" */
+  seed?: number;
+  title?: string;
+  outro?: string;
+  /** scene instance id → media id: the user's own choice for that scene (replace media) */
+  pins?: Record<string, string>;
+  /** beat times from the music engine (phase 6); without them the template's bpm is used */
+  beatsMs?: number[];
+}
+
+/** What the engine decided for one scene, for the storyboard and for tests. */
+export interface ScenePlan {
+  instanceId: string;
+  sceneId: string;
+  role: SceneDef["role"];
+  mediaId: string;
+  clipId: string;
+  startMs: number;
+  durationMs: number;
+  inMs: number;
+  speed: Speed;
+  motion: string;
+  transitionIn?: { type: string; durationMs: number };
+  reused: boolean;
+  pinned: boolean;
+  score: number;
+}
+
+export interface AdaptResult { timeline: Timeline; plan: ScenePlan[]; durationMs: number }
+
+/** Small seeded random generator (mulberry32) so "regenerate" is repeatable in tests. */
+function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+/** Average playback speed of a speed setting over the clip (to know how much source it eats). */
+export function averageSpeed(speed: Speed): number {
+  if (typeof speed === "number") return speed;
+  const k = speed.ramp;
+  if (k.length === 1) return k[0].v;
+  let area = 0;
+  for (let i = 1; i < k.length; i++) area += ((k[i].v + k[i - 1].v) / 2) * (k[i].t - k[i - 1].t);
+  const first = k[0], last = k[k.length - 1];
+  area += first.v * first.t + last.v * (1 - last.t);
+  return area;
+}
+
+function scaleSpeed(speed: Speed, factor: number): Speed {
+  if (typeof speed === "number") return speed * factor;
+  return { ramp: speed.ramp.map((kf: Keyframe) => ({ ...kf, v: kf.v * factor })) };
+}
+
+/** How well an item suits a scene (higher is better). */
+export function scoreFor(want: SceneDef["want"], m: AdaptMedia, output: OutputSpec, neededSourceMs: number): number {
+  const a = m.analysis;
+  let s = 0;
+  const kind = want.kind ?? "any";
+  if (kind === "video" && m.kind === "image") s -= 35;
+  if (kind === "image" && m.kind === "video") s -= 20;
+  const motion = a?.motion ?? (m.kind === "video" ? 0.03 : 0);
+  if (want.motion === "low") s -= Math.min(30, motion * 400);
+  if (want.motion === "high") s += m.kind === "video" ? Math.min(30, motion * 500) : -12;
+  if (want.subject === "face") s += (a?.faces.count ?? 0) > 0 ? 25 : -5;
+  const q = a?.quality ?? 60;
+  s += want.quality === "best" ? q * 0.6 : q * 0.25;
+  const ma = m.width / Math.max(1, m.height), oa = output.width / output.height;
+  s -= Math.abs(Math.log(ma / oa)) * 8; // a very different shape loses more to cropping
+  if (m.kind === "video" && m.durationMs < neededSourceMs) s -= 25 * (1 - m.durationMs / neededSourceMs);
+  return s;
+}
+
+/** Pick the source window [inMs, inMs + span] of a video: inside its best moment and not across a cut. */
+export function chooseWindow(m: AdaptMedia, spanMs: number, avoid: Set<number> = new Set()): number {
+  const dur = m.durationMs;
+  if (spanMs >= dur) return 0;
+  const cuts = m.analysis?.scenesMs ?? [];
+  const crosses = (start: number) => cuts.some((c) => c > start + 100 && c < start + spanMs - 100);
+  const clamp = (v: number) => Math.max(0, Math.min(dur - spanMs, v));
+  const candidates: number[] = [];
+  for (const mo of m.analysis?.bestMoments ?? []) candidates.push(clamp((mo.startMs + mo.endMs) / 2 - spanMs / 2));
+  candidates.push(clamp(dur / 2 - spanMs / 2), 0, clamp(dur - spanMs));
+  for (let t = 0; t <= dur - spanMs; t += Math.max(250, spanMs / 2)) candidates.push(t);
+  // prefer windows not used yet for this clip (reuse shows a different moment)
+  const fresh = candidates.filter((c) => ![...avoid].some((u) => Math.abs(u - c) < spanMs * 0.6));
+  const pool = fresh.length ? fresh : candidates;
+  return Math.round(pool.find((c) => !crosses(c)) ?? pool[0]);
+}
+
+interface Instance { def: SceneDef; instanceId: string }
+
+function expandScenes(t: TemplateDef, n: number, includeAll: boolean): Instance[] {
+  const reps = t.scenes.map((s) => (s.repeat ? s.repeat[0] : 1));
+  const minTotal = reps.reduce((a, b) => a + b, 0);
+  const maxTotal = t.scenes.reduce((a, s) => a + (s.repeat ? s.repeat[1] : 1), 0);
+  const target = includeAll ? Math.max(n, minTotal) : Math.max(minTotal, Math.min(n, maxTotal));
+  let extra = target - minTotal;
+  const repeating = t.scenes.map((s, i) => (s.repeat ? i : -1)).filter((i) => i >= 0);
+  while (extra > 0 && repeating.length) {
+    let grew = false;
+    for (const i of repeating) {
+      if (extra <= 0) break;
+      const max = t.scenes[i].repeat![1];
+      if (includeAll || reps[i] < max) { reps[i]++; extra--; grew = true; }
+    }
+    if (!grew) break;
+  }
+  const out: Instance[] = [];
+  t.scenes.forEach((def, i) => { for (let k = 0; k < reps[i]; k++) out.push({ def, instanceId: reps[i] > 1 ? `${def.id}#${k + 1}` : def.id }); });
+  return out;
+}
+
+const ROLE_PRIORITY: Record<SceneDef["role"], number> = { hero: 0, opener: 1, closer: 2, build: 3, burst: 4, montage: 5 };
+
+export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOptions): AdaptResult {
+  if (!media.length) throw new Error("Add at least one photo or video first.");
+  const rand = rng(opts.seed ?? 1);
+  const out = opts.output;
+  const instances = expandScenes(t, media.length, !!opts.includeAll);
+
+  // ---- timing: scene boundaries on the beat grid
+  const beatMs = 60000 / t.bpm;
+  const beatTime = (b: number): number => {
+    const bs = opts.beatsMs;
+    if (bs && bs.length > 1) {
+      const i = Math.floor(b), f = b - i;
+      if (i + 1 < bs.length) return bs[i] + f * (bs[i + 1] - bs[i]);
+      const last = bs[bs.length - 1], step = bs[bs.length - 1] - bs[bs.length - 2];
+      return last + (b - (bs.length - 1)) * step;
+    }
+    return b * beatMs;
+  };
+  const bounds: number[] = [0];
+  let beat = 0;
+  for (const ins of instances) { beat += ins.def.beats; bounds.push(Math.round(beatTime(beat))); }
+  const total = bounds[bounds.length - 1];
+  const halfT = instances.map((ins, k) => (k > 0 && ins.def.transitionIn ? Math.round((beatTime(ins.def.transitionIn.beats) - beatTime(0)) / 2) : 0));
+  // each clip covers its scene plus half of each transition it takes part in
+  const clipStart = (k: number) => Math.max(0, bounds[k] - halfT[k]);
+  const clipEnd = (k: number) => Math.min(total, bounds[k + 1] + (k + 1 < instances.length ? halfT[k + 1] : 0));
+
+  // ---- assignment, most important scenes first
+  const order = instances.map((_, k) => k).sort((a, b) => ROLE_PRIORITY[instances[a].def.role] - ROLE_PRIORITY[instances[b].def.role] || a - b);
+  const assigned: (AdaptMedia | null)[] = instances.map(() => null);
+  const scores: number[] = instances.map(() => 0);
+  const used = new Map<string, number>();
+  const byId = new Map(media.map((m) => [m.id, m]));
+  for (const k of order) {
+    const ins = instances[k];
+    const pin = opts.pins?.[ins.instanceId];
+    const need = (clipEnd(k) - clipStart(k)) * averageSpeed(ins.def.speed ?? 1);
+    if (pin && byId.has(pin)) { assigned[k] = byId.get(pin)!; used.set(pin, (used.get(pin) ?? 0) + 1); continue; }
+    let best: AdaptMedia | null = null, bestScore = -Infinity;
+    for (const m of media) {
+      const uses = used.get(m.id) ?? 0;
+      const neighbour = assigned[k - 1]?.id === m.id || assigned[k + 1]?.id === m.id;
+      // the seeded jitter is what makes "regenerate" give a visibly different (still sensible) edit
+      const s = scoreFor(ins.def.want, m, out, need) - uses * 60 - (neighbour ? 80 : 0) + rand() * 18;
+      if (s > bestScore) { bestScore = s; best = m; }
+    }
+    assigned[k] = best;
+    scores[k] = Math.round(bestScore);
+    used.set(best!.id, (used.get(best!.id) ?? 0) + 1);
+  }
+
+  // ---- build the timeline
+  const tl = createEmptyTimeline(out.aspect, out.fps);
+  tl.output = { ...out };
+  tl.template = { id: t.id, version: t.version };
+  const main = tl.tracks[0];
+  const plan: ScenePlan[] = [];
+  const windowsUsed = new Map<string, Set<number>>();
+  const shared: EffectRef[] = [{ type: t.grade.type, params: withDefaults(t.grade.type, t.grade.params) }, ...(t.globalEffects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) }))];
+  let flip = false;
+
+  instances.forEach((ins, k) => {
+    const m = assigned[k]!;
+    tl.assets[m.id] = { id: m.id, kind: m.kind, name: m.name, width: m.width, height: m.height, durationMs: m.durationMs, hasAudio: m.hasAudio };
+    const startMs = clipStart(k), durationMs = clipEnd(k) - startMs;
+    let speed: Speed = ins.def.speed ?? 1;
+    let inMs = 0;
+    if (m.kind === "video") {
+      let span = durationMs * averageSpeed(speed);
+      if (span > m.durationMs) {
+        // too short for the scene: slow it down to fit (never below 0.4×); past that the
+        // renderer holds the last frame rather than showing black
+        const factor = Math.max(0.4, m.durationMs / span);
+        speed = scaleSpeed(speed, factor);
+        span = durationMs * averageSpeed(speed);
+      }
+      const seen = windowsUsed.get(m.id) ?? new Set<number>();
+      inMs = chooseWindow(m, Math.min(span, m.durationMs), seen);
+      seen.add(inMs);
+      windowsUsed.set(m.id, seen);
+    }
+    let motion = ins.def.motion;
+    if (motion === "follow") { motion = followMotion(m.width / Math.max(1, m.height), out.width / out.height, flip); flip = !flip; }
+    const focal = m.analysis ? { x: m.analysis.focal.x, y: m.analysis.focal.y } : { x: 0.5, y: 0.5 };
+    const clip: Clip = {
+      id: `c${k + 1}`, assetId: m.id, startMs, durationMs, source: { inMs, speed }, fit: "cover", focal,
+      keyframes: structuredClone(MOTIONS[motion] ?? {}),
+      effects: [...shared, ...(ins.def.effects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) }))],
+      sceneId: ins.instanceId,
+    };
+    main.clips.push(clip);
+    let transitionIn: ScenePlan["transitionIn"];
+    if (k > 0 && ins.def.transitionIn && halfT[k] > 0) {
+      const x: Transition = {
+        id: `x${k}`, trackId: main.id, fromClipId: `c${k}`, toClipId: clip.id, type: ins.def.transitionIn.type,
+        durationMs: halfT[k] * 2, params: withDefaults(ins.def.transitionIn.type, ins.def.transitionIn.params),
+      };
+      tl.transitions.push(x);
+      transitionIn = { type: x.type, durationMs: x.durationMs };
+    }
+    plan.push({
+      instanceId: ins.instanceId, sceneId: ins.def.id, role: ins.def.role, mediaId: m.id, clipId: clip.id, startMs, durationMs, inMs, speed, motion,
+      transitionIn, reused: (used.get(m.id) ?? 0) > 1, pinned: !!opts.pins?.[ins.instanceId], score: scores[k],
+    });
+  });
+
+  // ---- text: title over the opener, outro over the closer
+  const texts: Clip[] = [];
+  instances.forEach((ins, k) => {
+    if (!ins.def.text) return;
+    const content = ins.def.text.slot === "title" ? opts.title : ins.def.text.slot === "outro" ? opts.outro : undefined;
+    if (!content?.trim()) return;
+    const s = bounds[k] + Math.round(beatMs * 0.5), e = bounds[k + 1] - Math.round(beatMs * 0.25);
+    if (e - s < 400) return;
+    texts.push({
+      id: `t${texts.length + 1}`, startMs: s, durationMs: e - s, source: { inMs: 0, speed: 1 }, fit: "contain", focal: { x: 0.5, y: 0.5 },
+      keyframes: {}, effects: [], text: { content: content.trim(), style: ins.def.text.style, animation: ins.def.text.animation }, sceneId: ins.instanceId,
+    });
+  });
+  if (texts.length) tl.tracks.push({ id: "text", kind: "text", clips: texts });
+
+  return { timeline: tl, plan, durationMs: total };
+}

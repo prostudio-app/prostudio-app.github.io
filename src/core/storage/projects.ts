@@ -18,12 +18,24 @@ export interface MediaItem extends Omit<ProbedMedia, "thumbnail"> {
   analysis?: MediaAnalysis;
 }
 
+/** The choices that produced the project's timeline, so it can be regenerated or tweaked. */
+export interface EditSettings {
+  templateId: string;
+  seed: number;
+  /** scene instance id → media id chosen by the user */
+  pins: Record<string, string>;
+  includeAll: boolean;
+  title: string;
+  outro: string;
+}
+
 export interface Project {
   id: string;
   name: string;
   createdAt: number;
   updatedAt: number;
   timeline: Timeline;
+  edit?: EditSettings;
 }
 
 export interface ProjectStore {

@@ -23,4 +23,16 @@ printf 'this is not a video' > "$OUT/broken.mp4"
 "$FF" -nostdin -loglevel error -y -i "$OUT/photo_land.jpg" -vf "gblur=sigma=18" -q:v 3 "$OUT/photo_blur.jpg"
 "$FF" -nostdin -loglevel error -y -i "$OUT/photo_land.jpg" -vf "eq=brightness=-0.55:contrast=0.45" -q:v 3 "$OUT/photo_dark.jpg"
 cp "$(dirname "$0")/fixtures/face_lincoln.jpg" "$OUT/face.jpg"
+# acceptance set: 10 different photos and 5 clips of different lengths and motion
+mkdir -p "$OUT/set"
+i=0
+for src in "testsrc2" "smptebars" "mandelbrot" "rgbtestsrc" "cellauto=rule=110" "life=mold=10:ratio=0.1" "gradients=n=4" "smptehdbars" "yuvtestsrc" "colorspectrum"; do
+  i=$((i+1)); n=$(printf "%02d" $i)
+  "$FF" -nostdin -loglevel error -y -f lavfi -i "$src" -frames:v 1 -vf "scale=1080:1350:flags=bicubic,format=yuv420p" -q:v 3 "$OUT/set/photo$n.jpg"
+done
+"$FF" -nostdin -loglevel error -y -f lavfi -i "testsrc2=size=720x1280:rate=30:duration=4" -f lavfi -i "sine=frequency=330:duration=4" -c:v libx264 -pix_fmt yuv420p -preset veryfast -c:a aac -shortest "$OUT/set/clip1.mp4"
+"$FF" -nostdin -loglevel error -y -f lavfi -i "mandelbrot=size=720x1280:rate=30" -t 7 -c:v libx264 -pix_fmt yuv420p -preset veryfast "$OUT/set/clip2.mp4"
+"$FF" -nostdin -loglevel error -y -f lavfi -i "life=size=720x1280:rate=30:mold=20:ratio=0.2" -t 6 -c:v libx264 -pix_fmt yuv420p -preset veryfast "$OUT/set/clip3.mp4"
+"$FF" -nostdin -loglevel error -y -f lavfi -i "gradients=size=720x1280:rate=30:speed=0.05" -t 10 -c:v libx264 -pix_fmt yuv420p -preset veryfast "$OUT/set/clip4.mp4"
+"$FF" -nostdin -loglevel error -y -f lavfi -i "testsrc=size=1280x720:rate=30:duration=12" -c:v libx264 -pix_fmt yuv420p -preset veryfast "$OUT/set/clip5.mp4"
 echo "test media in $OUT"

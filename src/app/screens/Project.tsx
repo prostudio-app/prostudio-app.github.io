@@ -222,8 +222,10 @@ export function ProjectScreen({ id }: { id: string }) {
 
       <div className="safe-bottom fixed inset-x-0 bottom-0 z-20 border-t border-line bg-ink/90 backdrop-blur-xl">
         <div className="mx-auto max-w-2xl p-3">
-          <Button kind="primary" className="w-full" disabled>Choose a template →</Button>
-          <p className="mt-1.5 text-center text-xs text-muted">Media analysis is ready; the template engine arrives in phase 3.</p>
+          <Button kind="primary" className="w-full" disabled={tiles.length === 0} onClick={() => navigate(project.edit ? { name: "edit", id } : { name: "templates", id })}>
+            {project.edit ? "Open my edit →" : "Choose a template →"}
+          </Button>
+          {tiles.length === 0 && <p className="mt-1.5 text-center text-xs text-muted">Add photos or videos first.</p>}
         </div>
       </div>
     </div>
