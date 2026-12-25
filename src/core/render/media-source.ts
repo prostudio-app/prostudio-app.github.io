@@ -129,3 +129,80 @@ export class BlobMediaSource implements MediaSource {
     this.images.clear();
   }
 }
+
+/**
+ * Preview frames from <video> elements: the phone's video hardware decodes and plays them, which
+ * is far cheaper than decoding every frame in JavaScript. While playing, each clip's element runs
+ * at the clip's speed and is only re-seeked when it drifts; when paused or scrubbing, frames are
+ * sought exactly. (The exporter keeps BlobMediaSource for frame-exact output.)
+ */
+export class VideoElementSource implements MediaSource {
+  private images: BlobMediaSource;
+  private videos = new Map<string, { el: HTMLVideoElement; url: string; ready: Promise<void>; lastUse: number }>();
+  private playing = false;
+  private disposed = false;
+  private uses = 0;
+
+  constructor(private readonly assets: (id: string) => Promise<AssetBlob | null>, maxEdge: number) {
+    this.images = new BlobMediaSource(assets, maxEdge);
+  }
+
+  /** The player tells the source whether it is playing (elements play) or paused (exact seeks). */
+  setPlaying(on: boolean) {
+    this.playing = on;
+    if (!on) for (const v of this.videos.values()) v.el.pause();
+  }
+
+  private async element(assetId: string, key: string, blob: Blob) {
+    const id = `${assetId}|${key}`;
+    let v = this.videos.get(id);
+    if (!v) {
+      const el = document.createElement("video");
+      el.muted = true; el.playsInline = true; el.preload = "auto"; el.crossOrigin = "anonymous";
+      const url = URL.createObjectURL(blob);
+      el.src = url;
+      const ready = new Promise<void>((ok) => { el.onloadeddata = () => ok(); el.onerror = () => ok(); });
+      v = { el, url, ready, lastUse: 0 };
+      this.videos.set(id, v);
+    }
+    v.lastUse = ++this.uses;
+    await v.ready;
+    return v.el;
+  }
+
+  async frame(assetId: string, sourceMs: number, key: string): Promise<Drawable | null> {
+    if (this.disposed) return null;
+    const a = await this.assets(assetId);
+    if (!a) return null;
+    if (a.kind === "image") return this.images.frame(assetId, sourceMs, key);
+    const el = await this.element(assetId, key, a.blob);
+    if (!el.videoWidth) return null;
+    const t = sourceMs / 1000;
+    if (this.playing) {
+      // let the hardware play; only jump when the element has drifted noticeably
+      if (Math.abs(el.currentTime - t) > 0.3 || el.ended) el.currentTime = t;
+      if (el.paused) el.play().catch(() => undefined);
+    } else if (Math.abs(el.currentTime - t) > 0.02) {
+      el.pause();
+      await new Promise<void>((ok) => { const done = () => { el.removeEventListener("seeked", done); ok(); }; el.addEventListener("seeked", done); el.currentTime = t; setTimeout(done, 1500); });
+    }
+    this.evict();
+    return { image: el, width: el.videoWidth, height: el.videoHeight };
+  }
+
+  /** Clips not used for a while release their video element (phones limit how many can play). */
+  private evict() {
+    if (this.videos.size <= 4) return;
+    for (const [id, v] of [...this.videos].sort((x, y) => x[1].lastUse - y[1].lastUse).slice(0, this.videos.size - 4)) {
+      v.el.pause(); v.el.removeAttribute("src"); v.el.load(); URL.revokeObjectURL(v.url);
+      this.videos.delete(id);
+    }
+  }
+
+  dispose() {
+    this.disposed = true;
+    for (const v of this.videos.values()) { v.el.pause(); v.el.removeAttribute("src"); v.el.load(); URL.revokeObjectURL(v.url); }
+    this.videos.clear();
+    this.images.dispose();
+  }
+}

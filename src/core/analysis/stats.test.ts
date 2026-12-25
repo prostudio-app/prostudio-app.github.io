@@ -62,6 +62,12 @@ describe("analysis maths", () => {
     expect(sceneChanges(times, times.map(() => 0.05))).toEqual([]);
   });
 
+  it("still finds two cuts in a short clip sampled only 18 times", () => {
+    const times = Array.from({ length: 18 }, (_, i) => i * 500);
+    const dist = times.map((_, i) => (i === 0 ? 0 : i === 6 || i === 12 ? 0.85 : 0.04 + (i % 3) * 0.01));
+    expect(sceneChanges(times, dist)).toEqual([3000, 6000]);
+  });
+
   it("rates a good frame above a dark blurry one", () => {
     const good = frameQuality({ sharpness: 3, brightness: 0.5, contrast: 0.25, colorfulness: 50 });
     const bad = frameQuality({ sharpness: 0.05, brightness: 0.05, contrast: 0.02, colorfulness: 2 });

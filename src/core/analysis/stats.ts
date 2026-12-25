@@ -103,8 +103,12 @@ const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
  */
 export function sceneChanges(timesMs: number[], dist: number[], minGapMs = 600): number[] {
   if (dist.length < 3) return [];
-  const { mean, std } = meanStd(dist.slice(1));
-  const thr = Math.max(0.3, mean + 3 * std);
+  // median-based threshold: with few samples, the cuts themselves would inflate a mean + 3σ rule
+  // above their own size (two cuts in 18 samples did exactly that)
+  const sorted = dist.slice(1).sort((x, y) => x - y);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  const mad = sorted.map((x) => Math.abs(x - median)).sort((x, y) => x - y)[Math.floor(sorted.length / 2)];
+  const thr = Math.max(0.3, median + 8 * mad + 0.05);
   const cuts: number[] = [];
   for (let i = 1; i < dist.length; i++) {
     const peak = dist[i] >= (dist[i - 1] ?? 0) && dist[i] >= (dist[i + 1] ?? 0);

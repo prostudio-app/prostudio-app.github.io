@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Timeline } from "../../core/schema/timeline";
 import { timelineDurationMs } from "../../core/schema/timeline";
 import { Compositor } from "../../core/render/compositor";
-import { BlobMediaSource, type AssetBlob } from "../../core/render/media-source";
+import { VideoElementSource, type AssetBlob } from "../../core/render/media-source";
 import { formatDuration } from "../../core/util/format";
 
 export interface PlayerAudio {
@@ -24,7 +24,7 @@ export function Player({ timeline, assets, audio, onTime, seekTo }: {
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const comp = useRef<Compositor | null>(null);
-  const media = useRef<BlobMediaSource | null>(null);
+  const media = useRef<VideoElementSource | null>(null);
   const tlRef = useRef(timeline);
   const state = useRef({ playing: false, startPerf: 0, startMs: 0, time: 0, rendering: false, pending: -1 });
   const [playing, setPlaying] = useState(false);
@@ -32,7 +32,13 @@ export function Player({ timeline, assets, audio, onTime, seekTo }: {
   const [error, setError] = useState<string | null>(null);
   const duration = timelineDurationMs(timeline);
   const out = timeline.output;
-  const k = Math.min(1, 960 / Math.max(out.width, out.height));
+  // phones get a 720 px preview (plenty for the screen, much less work); larger screens 960 px
+  const phone = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+  // adaptive preview size: starts at 720 px on phones / 960 px elsewhere and steps down if this
+  // device can't draw frames fast enough (the export always renders at full quality)
+  const [edge, setEdge] = useState(phone ? 720 : 960);
+  const renderMs = useRef<number[]>([]);
+  const k = Math.min(1, edge / Math.max(out.width, out.height));
   const pw = Math.round(out.width * k / 2) * 2, ph = Math.round(out.height * k / 2) * 2;
 
   // draw one frame; requests made while drawing collapse into the latest one
@@ -40,8 +46,18 @@ export function Player({ timeline, assets, audio, onTime, seekTo }: {
     const s = state.current;
     if (s.rendering) { s.pending = ms; return; }
     s.rendering = true;
+    const t0 = performance.now();
     try {
       await comp.current?.render(tlRef.current, ms, media.current!);
+      if (s.playing) {
+        const r = renderMs.current;
+        r.push(performance.now() - t0);
+        if (r.length >= 24) {
+          const avg = r.reduce((a, b) => a + b, 0) / r.length;
+          r.length = 0;
+          if (avg > 45) setEdge((e) => Math.max(360, Math.round(e * 0.75))); // too slow: smaller preview
+        }
+      }
       setTime(ms); onTime?.(ms);
     } catch (e) {
       setError((e as Error).message);
@@ -56,10 +72,12 @@ export function Player({ timeline, assets, audio, onTime, seekTo }: {
     try {
       comp.current = new Compositor(c, pw, ph);
     } catch (e) { setError((e as Error).message); return; }
-    media.current = new BlobMediaSource(assets, Math.max(pw, ph));
+    media.current = new VideoElementSource(assets, Math.max(pw, ph));
+    // a size change (adaptive preview) rebuilds the engine mid-playback: carry on where we were
+    media.current.setPlaying(state.current.playing);
     (c as unknown as Record<string, unknown>).__seek = async (ms: number) => { state.current.time = ms; await draw(ms); while (state.current.rendering) await new Promise((r) => setTimeout(r, 20)); };
-    draw(0);
-    return () => { state.current.playing = false; audio?.stop(); media.current?.dispose(); comp.current?.destroy(); comp.current = null; };
+    draw(state.current.time);
+    return () => { media.current?.dispose(); comp.current?.destroy(); comp.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pw, ph]);
 
@@ -72,6 +90,7 @@ export function Player({ timeline, assets, audio, onTime, seekTo }: {
     s.playing = true;
     s.startPerf = performance.now();
     s.startMs = s.time >= duration - 50 ? 0 : s.time;
+    media.current?.setPlaying(true);
     audio?.play(s.startMs);
     let raf = 0, lastResync = 0;
     let cancelled = false; // this run only: a newer run (after a trim or pause) must not be ended by this one
@@ -89,7 +108,7 @@ export function Player({ timeline, assets, audio, onTime, seekTo }: {
       if (!cancelled) raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    return () => { cancelled = true; s.playing = false; cancelAnimationFrame(raf); audio?.stop(); };
+    return () => { cancelled = true; s.playing = false; cancelAnimationFrame(raf); audio?.stop(); media.current?.setPlaying(false); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, duration]);
 

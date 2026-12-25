@@ -3,11 +3,12 @@
  * Runs on the device. Videos are sampled ~4×/s at small size; a few key frames go through face
  * and object detection; audio loudness is measured in 250 ms windows.
  */
-import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, Input } from "mediabunny";
+import { ALL_FORMATS, AudioSampleSink, BlobSource, CanvasSink, Input } from "mediabunny";
 import { bestMoments, colorfulness, focalPoint, frameDiff, frameQuality, histDistance, histogram, meanStd, sceneChanges, sharpness, toGray, type Moment } from "./stats";
 import { detect, visionBackend, type Box } from "./vision";
 
-export const ANALYSIS_VERSION = 1;
+import { ANALYSIS_VERSION } from "./version";
+export { ANALYSIS_VERSION };
 
 export type Category = "people" | "animals" | "food" | "vehicles" | "objects" | "scenery";
 
@@ -124,9 +125,14 @@ async function analyzeAudioTrack(input: Input, durationS: number): Promise<Media
   if (!track || !(await track.canDecode())) return undefined;
   const windowMs = 250;
   const sums: number[] = [], counts: number[] = [];
-  const sink = new AudioBufferSink(track);
-  for await (const { buffer, timestamp } of sink.buffers(0, Math.min(durationS, 180))) {
-    const ch = buffer.getChannelData(0), rate = buffer.sampleRate;
+  // raw samples (AudioSampleSink), not AudioBuffers: those only exist on the screen's thread, and
+  // analysis runs in a background worker
+  const sink = new AudioSampleSink(track);
+  for await (const sample of sink.samples(0, Math.min(durationS, 180))) {
+    const ch = new Float32Array(sample.numberOfFrames);
+    sample.copyTo(ch, { planeIndex: 0, format: "f32-planar" });
+    const rate = sample.sampleRate, timestamp = sample.timestamp;
+    sample.close();
     for (let i = 0; i < ch.length; i += 4) { // every 4th sample is plenty for loudness
       const w = Math.floor(((timestamp + i / rate) * 1000) / windowMs);
       sums[w] = (sums[w] ?? 0) + ch[i] * ch[i];
@@ -145,12 +151,15 @@ async function analyzeVideo(blob: Blob, onProgress?: (p: number) => void): Promi
     if (!track) throw new Error("no video track");
     const durS = await input.computeDuration();
     const dw = await track.getDisplayWidth(), dh = await track.getDisplayHeight();
-    const [w, h] = sizeFor(dw, dh, 192);
-    const n = Math.max(8, Math.min(240, Math.ceil(durS / 0.25)));
+    // one sample every 0.5 s (at most 120) at 160 px: enough for cuts, motion and best moments,
+    // half the work of before on a phone
+    const [w, h] = sizeFor(dw, dh, 160);
+    const n = Math.max(8, Math.min(120, Math.ceil(durS / 0.5)));
     const times = Array.from({ length: n }, (_, i) => Math.min(durS - 0.001, (i + 0.5) * (durS / n)));
 
     const sink = new CanvasSink(track, { width: w, height: h, fit: "fill" });
     const tMs: number[] = [], quality: number[] = [], motion: number[] = [], dist: number[] = [];
+    const hists: Float32Array[] = [];
     const agg = { b: 0, c: 0, s: 0, col: 0, fx: 0, fy: 0, th: 0 };
     let prev: FrameFacts | null = null, i = 0;
     for await (const wc of sink.canvasesAtTimestamps(times)) {
@@ -161,13 +170,30 @@ async function analyzeVideo(blob: Blob, onProgress?: (p: number) => void): Promi
       quality.push(f.quality);
       motion.push(prev ? r3(frameDiff(prev.gray, f.gray)) : 0);
       dist.push(prev ? histDistance(prev.hist, f.hist) : 0);
+      hists.push(f.hist);
       agg.b += f.brightness; agg.c += f.contrast; agg.s += f.sharpness; agg.col += f.colorfulness; agg.fx += f.focal.x; agg.fy += f.focal.y; agg.th += f.focal.thirds;
       prev = f;
       onProgress?.((0.75 * i) / n);
+      if (i % 8 === 0) await new Promise((r) => setTimeout(r, 0)); // let the screen breathe
     }
     const k = tMs.length || 1;
     const durMs = Math.round(durS * 1000);
-    const cuts = sceneChanges(tMs, dist);
+    // coarse cuts (0.5 s apart), then refined: look at 4 frames between the two samples around each
+    // cut and take the biggest jump, so the cut time is accurate to ~0.1 s at little extra cost
+    const coarse = sceneChanges(tMs, dist);
+    const cuts: number[] = [];
+    for (const c of coarse) {
+      const i = tMs.indexOf(c);
+      if (i <= 0) { cuts.push(c); continue; }
+      const a0 = tMs[i - 1] / 1000, a1 = tMs[i] / 1000;
+      const between = [1, 2, 3, 4].map((k) => a0 + ((a1 - a0) * k) / 5);
+      const seq: { t: number; h: Float32Array }[] = [{ t: tMs[i - 1], h: hists[i - 1] }];
+      for await (const wc of sink.canvasesAtTimestamps(between)) if (wc) seq.push({ t: Math.round(wc.timestamp * 1000), h: frameFacts(wc.canvas, w, h).hist });
+      seq.push({ t: tMs[i], h: hists[i] });
+      let best = 1, bestD = -1;
+      for (let k = 1; k < seq.length; k++) { const d = histDistance(seq[k - 1].h, seq[k].h); if (d > bestD) { bestD = d; best = k; } }
+      cuts.push(seq[best].t);
+    }
     const moments = bestMoments(tMs, quality, motion, cuts, durMs);
 
     // key frames for vision: the start of each scene and the middle of the best moments (max 6)
