@@ -5,7 +5,7 @@ import { templateById } from "../core/templates/library";
 import { beatGrid } from "../core/audio/beats";
 import { generateMusic, styleFor, type MusicStyle } from "../core/audio/generate";
 import type { SoundSources } from "../core/audio/mix";
-import type { AssetBlob } from "../core/render/media-source";
+import type { AssetBlob, SubjectMaskData } from "../core/render/media-source";
 import type { TemplateDef } from "../core/templates/schema";
 import { store } from "./store";
 
@@ -55,13 +55,22 @@ export const getMediaBlob = (mediaId: string): Promise<Blob | null> => {
   if (!blobCache.has(mediaId)) blobCache.set(mediaId, store.getFile(mediaId));
   return blobCache.get(mediaId)!;
 };
+/** A photo's stored subject cut-out, decoded once (base64 → bytes). */
+const masks = new Map<string, SubjectMaskData | null>();
+function maskOf(m: MediaItem): SubjectMaskData | null {
+  const sm = m.analysis?.subjectMask;
+  const key = `${m.id}|${sm ? sm.data.length : 0}`; // re-decode once analysis adds a mask
+  if (!masks.has(key)) masks.set(key, sm ? { w: sm.w, h: sm.h, data: Uint8Array.from(atob(sm.data), (ch) => ch.charCodeAt(0)) } : null);
+  return masks.get(key)!;
+}
+
 /** The compositor's view of a project's media: kind + file for an asset id. */
 export const assetBlobFor = (media: MediaItem[]) => {
   const byId = new Map(media.map((m) => [m.id, m]));
   return async (assetId: string): Promise<AssetBlob | null> => {
     const m = byId.get(assetId);
     const blob = m ? await getMediaBlob(assetId) : null;
-    return m && blob ? { kind: m.kind === "video" ? "video" : "image", blob } : null;
+    return m && blob ? { kind: m.kind === "video" ? "video" : "image", blob, mask: maskOf(m) } : null;
   };
 };
 

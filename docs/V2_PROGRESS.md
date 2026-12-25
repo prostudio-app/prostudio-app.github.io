@@ -14,8 +14,8 @@ Decisions (user said "complete everything", recommended options taken):
 | 2 Research (docs/RESEARCH.md) | done |
 | 3 Architecture + timeline schema v2 | done (schema v2 + migration) |
 | 4 Duration engine | done (engine + 31 tests; UI in step 8) |
-| 5 Transitions + effects + photo animation | in progress |
-| 6 Text library | |
-| 7 AI assistance | |
+| 5 Transitions + effects + photo animation | done (20 transitions, 21 effects, subject cut-out 2.5D, mixed palettes; lab test) |
+| 6 Text library | done (37 animations, 17 styles, 6 layouts, 8 OFL fonts) |
+| 7 AI assistance | next |
 | 8 UI redesign + multitrack + export 2K | |
 | 9 Quality validation + 12 flagship templates | |

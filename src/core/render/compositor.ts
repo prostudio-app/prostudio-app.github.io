@@ -14,8 +14,8 @@
 import type { Clip, EffectRef, Timeline } from "../schema/timeline";
 import { activeAt, cropWindow, poseAt, sourceTimeMs, valueAt, type ClipPose } from "./timeline-math";
 import { LOOKS } from "./looks";
-import type { MediaSource } from "./media-source";
-import { drawText } from "./text";
+import type { MediaSource, SubjectMaskData } from "./media-source";
+import { drawText, ensureFont } from "./text";
 
 const VS = `#version 300 es
 out vec2 vUv;
@@ -49,6 +49,11 @@ uniform vec2 uMdir;       // motion blur direction (UV per frame)
 uniform vec4 uFx2;        // directionalBlur amount, angle(rad), leak amount, leak hue (0..1)
 uniform vec2 uFx3;        // split panes (0/2/3), parallax depth
 uniform float uTime;      // seconds, for grain and moving leaks
+uniform sampler2D uMask;  // subject cut-out (photos), r = subject
+uniform float uHasMask;
+uniform vec4 uFx4;        // 2.5D depth, background blur, depth fog, subject shadow
+uniform vec2 uFx5;        // glow, clip progress 0..1
+float maskAt(vec2 uv) { return texture(uMask, clamp(uv, 0.0, 1.0)).r; }
 
 vec2 mapUv(vec2 p) {
   float oa = uOut.x / uOut.y;
@@ -64,11 +69,11 @@ vec2 mapUv(vec2 p) {
 vec3 tap(vec2 uv) { return texture(uTex, clamp(uv, 0.0005, 0.9995)).rgb; }
 vec3 media(vec2 uv) {
   vec3 col;
-  float rs = uFx.z * 0.012;
+  float rs = uFx.z * 0.035;
   if (rs > 0.0) col = vec3(tap(uv + vec2(rs, 0.0)).r, tap(uv).g, tap(uv - vec2(rs, 0.0)).b);
   else col = tap(uv);
   float mb = uFx.w + uFx2.x;
-  vec2 dir = uMdir * uFx.w + vec2(cos(uFx2.y), sin(uFx2.y)) * uFx2.x * 0.02;
+  vec2 dir = uMdir * uFx.w + vec2(cos(uFx2.y), sin(uFx2.y)) * uFx2.x * 0.05;
   if (mb > 0.001 && length(dir) > 0.0002) {
     vec3 acc = col; float n = 1.0;
     for (int i = 1; i <= 6; i++) { float k = float(i) / 6.0 - 0.5; acc += tap(uv + dir * k * 2.0); n += 1.0; }
@@ -111,10 +116,48 @@ void main() {
     vec2 fp = (p - inset) / (1.0 - 2.0 * inset);
     bool inside = all(greaterThanEqual(fp, vec2(0.0))) && all(lessThanEqual(fp, vec2(1.0)));
     col = inside ? media(mapUv(fp)) : bg;
+  } else if (uFx4.x + uFx4.y + uFx4.z + uFx4.w > 0.0) {
+    // depth layers from the subject cut-out: the subject moves more than the background (2.5D),
+    // the background can blur, fade and catch the subject's shadow
+    vec2 uv = mapUv(p);
+    float dd = uFx4.x, drift = uFx5.y - 0.5;
+    vec2 fgUv = uv + vec2(drift * 0.06 * dd, -drift * 0.015 * dd) * uWin.zw;
+    vec2 bgUv = (uv - uWin.xy) * (1.0 - 0.05 * dd) + uWin.xy + vec2(-drift * 0.025 * dd, drift * 0.008 * dd) * uWin.zw;
+    float m;
+    vec3 bg, fg;
+    if (uHasMask > 0.5) {
+      m = smoothstep(0.35, 0.7, maskAt(fgUv));
+      fg = media(fgUv);
+      if (uFx4.y > 0.0) {
+        vec3 acc = media(bgUv); float r = uFx4.y * 0.03;
+        for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; acc += media(bgUv + vec2(cos(a), sin(a)) * r * (i < 6 ? 0.5 : 1.0)); }
+        bg = acc / 13.0;
+      } else bg = media(bgUv);
+    } else {
+      // no subject (scenery): the lower part of the frame is treated as nearer (ground plane)
+      m = smoothstep(0.35, 1.0, p.y);
+      fg = media(mix(bgUv, fgUv, m));
+      bg = fg;
+      if (uFx4.y > 0.0) { float f = 1.0 - smoothstep(0.12, 0.5, distance(p, vec2(0.5))); m = max(m, f); }
+    }
+    if (uFx4.z > 0.0) bg = mix(bg, vec3(dot(bg, vec3(0.3333))) * 0.75 + vec3(0.04, 0.05, 0.08), uFx4.z * 0.7);
+    if (uFx4.w > 0.0 && uHasMask > 0.5) {
+      // soft drop shadow of the subject on the background, offset down-right
+      float sh = 0.0;
+      for (int i = 0; i < 5; i++) sh += smoothstep(0.3, 0.7, maskAt(fgUv - (vec2(0.035, 0.045) + vec2(float(i) * 0.004)) * uWin.zw));
+      bg *= 1.0 - uFx4.w * 0.7 * (sh / 5.0);
+    }
+    col = mix(bg, fg, m);
   } else {
     col = media(mapUv(p));
   }
   col = grade(col);
+  if (uFx5.x > 0.0) {
+    // cinematic glow: bright parts bleed light around them
+    vec2 uv0 = mapUv(p); vec3 b = vec3(0.0);
+    for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; vec2 o2 = vec2(cos(a), sin(a)) * (i < 6 ? 0.01 : 0.022); b += max(grade(tap(uv0 + o2)) - 0.55, 0.0); }
+    col += b / 12.0 * uFx5.x * 2.2;
+  }
   if (uFx2.z > 0.0) {
     float t = uTime * 0.15;
     vec2 lc = vec2(0.8 + 0.25 * sin(t), 0.15 + 0.2 * cos(t * 0.7));
@@ -131,6 +174,7 @@ void main() {
 export const TRANSITION_IDS: Record<string, number> = {
   cut: 0, crossDissolve: 1, blurDissolve: 2, whipPan: 3, zoomPunch: 4, flash: 5, glitch: 6, lightLeak: 7, filmBurn: 8,
   spin: 9, cube3d: 10, maskWipe: 11, circleReveal: 12, slide: 13, dipToBlack: 14,
+  cinematicZoom: 15, swipe: 16, matchCut: 17, splitReveal: 18, velocity: 19,
 };
 
 const TRANS_FS = COMMON + `
@@ -213,7 +257,44 @@ void main() {
     c = mix(B(uv), A(uv), smoothstep(r - uPar.y, r, d));
   }
   else if (uType == 13) { c = e < 1.0 && (uv + uDir * e).x <= 1.0 && (uv + uDir * e).x >= 0.0 && (uv + uDir * e).y <= 1.0 && (uv + uDir * e).y >= 0.0 ? A(uv + uDir * e) : B(uv + uDir * (e - 1.0)); }
-  else { c = p < 0.5 ? A(uv) * (1.0 - e * 2.0) : B(uv) * ((e - 0.5) * 2.0); }
+  else if (uType == 14) { c = p < 0.5 ? A(uv) * (1.0 - e * 2.0) : B(uv) * ((e - 0.5) * 2.0); }
+  else if (uType == 15) {
+    // cinematic zoom-through: push into the outgoing shot with a radial blur, land in the next
+    float z = p < 0.5 ? 1.0 + e * 2.2 * uPar.x : 1.0 + (1.0 - e) * 2.2 * uPar.x;
+    vec2 q = (uv - 0.5) / z + 0.5; vec3 acc = vec3(0.0);
+    for (int i = 0; i < 12; i++) { vec2 qi = mix(q, vec2(0.5), float(i) * 0.02 * bump); acc += p < 0.5 ? A(qi) : B(qi); }
+    c = acc / 12.0 * (1.0 - 0.55 * bump * smoothstep(0.2, 0.8, distance(uv, vec2(0.5)))) + bump * 0.12;
+  }
+  else if (uType == 16) {
+    // swipe: the next shot pushes in with a motion streak and a bright edge
+    vec2 d = uDir * bump * 0.09 * uPar.x;
+    float edge = dot(uv - 0.5, -normalize(uDir)) + 0.5;
+    bool showB = edge < e;
+    c = showB ? blurB(uv + uDir * (e - 1.0), d) : blurA(uv + uDir * e, d);
+    c += vec3(1.0) * smoothstep(0.02, 0.0, abs(edge - e)) * 0.6 * bump;
+  }
+  else if (uType == 17) {
+    // match cut: the outgoing shot zooms in and the next continues the same zoom, crossing fast
+    float w = smoothstep(0.42, 0.58, p);
+    vec3 a = A((uv - 0.5) / (1.0 + 0.45 * uPar.x * e) + 0.5);
+    vec3 b = B((uv - 0.5) / (1.0 + 0.45 * uPar.x * (1.0 - e)) + 0.5);
+    c = mix(a, b, w);
+  }
+  else if (uType == 18) {
+    // split-screen reveal: the next shot rises in staggered strips
+    float n = max(2.0, uPar.x * 5.0);
+    float k = floor(uv.x * n);
+    float local = clamp(e * 1.7 - k / n * 0.7, 0.0, 1.0);
+    c = uv.y > 1.0 - local ? B(uv) : A(uv);
+    c *= 1.0 - 0.25 * smoothstep(0.004, 0.0, abs(fract(uv.x * n) - 0.0)) * bump;
+  }
+  else {
+    // velocity: the outgoing shot speeds away with growing blur, the next one decelerates in
+    float sp = p < 0.5 ? pow(p * 2.0, 3.0) : pow((1.0 - p) * 2.0, 3.0);
+    vec2 d = uDir * (0.04 + 0.18 * sp) * uPar.x;
+    c = p < 0.5 ? blurA(uv + uDir * sp * 0.35, d) : blurB(uv - uDir * sp * 0.35, d);
+    c += pow(bump, 6.0) * 0.35;
+  }
   o = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
 
@@ -223,8 +304,58 @@ uniform sampler2D uSrc;
 uniform sampler2D uText;
 uniform float uBars;     // fraction of height covered by each bar
 uniform float uHasText;
+uniform vec4 uOv1;   // lens flare amount, flare hue, particles amount, particles hue
+uniform vec4 uOv2;   // bokeh amount, bokeh hue, dust amount, vintage amount
+uniform float uT;    // seconds
 void main() {
   vec3 c = texture(uSrc, vec2(vUv.x, 1.0 - vUv.y)).rgb; // framebuffer rows are bottom-up
+  float oa = uOut.x / uOut.y;
+  vec2 P = vUv * vec2(oa, 1.0);
+  if (uOv2.w > 0.0) {
+    // vintage film: warm faded tones, gentle flicker, darker corners
+    vec3 sep = vec3(dot(c, vec3(0.393, 0.769, 0.189)), dot(c, vec3(0.349, 0.686, 0.168)), dot(c, vec3(0.272, 0.534, 0.131)));
+    c = mix(c, sep * 0.95 + 0.04, 0.55 * uOv2.w);
+    c *= 1.0 + (hash(vec2(floor(uT * 18.0), 3.1)) - 0.5) * 0.08 * uOv2.w;
+    c *= 1.0 - 0.35 * uOv2.w * smoothstep(0.35, 0.95, distance(vUv, vec2(0.5)));
+  }
+  if (uOv2.z > 0.0) {
+    // dust specks and the odd vertical scratch, changing every frame
+    float f = floor(uT * 12.0);
+    vec2 cell = floor(vUv * vec2(60.0 * oa, 60.0));
+    if (hash(cell + f) > 0.994) c = mix(c, vec3(0.06), 0.85 * uOv2.z);
+    for (int k = 0; k < 2; k++) { float sx = hash(vec2(f, 7.0 + float(k))); if (hash(vec2(f, 1.3 + float(k))) > 0.35) c = mix(c, vec3(0.95), smoothstep(0.003, 0.0, abs(vUv.x - sx)) * 0.5 * uOv2.z); }
+    c = mix(c, c * (0.88 + 0.12 * hash(vec2(f, 2.2))), uOv2.z);
+  }
+  if (uOv2.x > 0.0) {
+    // bokeh: big soft lights drifting slowly
+    for (int i = 0; i < 12; i++) {
+      float fi = float(i);
+      vec2 ctr = vec2(hash(vec2(fi, 1.0)) * oa, fract(hash(vec2(fi, 2.0)) - uT * (0.01 + 0.02 * hash(vec2(fi, 3.0)))));
+      float r = 0.04 + 0.08 * hash(vec2(fi, 4.0));
+      float d = distance(P, ctr);
+      c += hue2rgb(uOv2.y + 0.08 * hash(vec2(fi, 5.0))) * smoothstep(r, r * 0.6, d) * 0.12 * uOv2.x;
+    }
+  }
+  if (uOv1.z > 0.0) {
+    // particles: small sparkles floating upward
+    for (int i = 0; i < 40; i++) {
+      float fi = float(i);
+      vec2 ctr = vec2(fract(hash(vec2(fi, 9.0)) + 0.03 * sin(uT * 0.7 + fi)) * oa, fract(hash(vec2(fi, 8.0)) - uT * (0.03 + 0.05 * hash(vec2(fi, 7.0)))));
+      float d = distance(P, ctr);
+      float tw = 0.6 + 0.4 * sin(uT * 6.0 + fi * 2.3);
+      c += hue2rgb(uOv1.w) * smoothstep(0.011, 0.0, d) * 1.3 * tw * uOv1.z + hue2rgb(uOv1.w) * smoothstep(0.035, 0.0, d) * 0.22 * uOv1.z;
+    }
+  }
+  if (uOv1.x > 0.0) {
+    // lens flare: a bright source drifting across the top, a horizontal streak and ghosts
+    vec2 src = vec2((0.2 + 0.6 * fract(uT * 0.04)) * oa, 0.18);
+    vec2 ctr = vec2(0.5 * oa, 0.5);
+    float d = distance(P, src);
+    vec3 fc = hue2rgb(uOv1.y);
+    c += (vec3(1.0) * smoothstep(0.12, 0.0, d) * 0.7 + fc * smoothstep(0.35, 0.0, d) * 0.25) * uOv1.x;
+    c += fc * smoothstep(0.012, 0.0, abs(P.y - src.y)) * smoothstep(0.6, 0.0, abs(P.x - src.x)) * 0.35 * uOv1.x;
+    for (int i = 1; i <= 3; i++) { vec2 g = mix(src, ctr, 0.6 + 0.45 * float(i)); c += fc * smoothstep(0.05 * float(i), 0.0, distance(P, g)) * 0.12 * uOv1.x; }
+  }
   if (vUv.y < uBars || vUv.y > 1.0 - uBars) c = vec3(0.0);
   if (uHasText > 0.5) { vec4 t = texture(uText, vUv); c = c * (1.0 - t.a) + t.rgb; }
   o = vec4(c, 1.0);
@@ -243,6 +374,8 @@ export class Compositor {
   private progs: { clip: WebGLProgram; trans: WebGLProgram; final: WebGLProgram };
   private targets: Target[];
   private mediaTex: [WebGLTexture, WebGLTexture];
+  private maskTex: [WebGLTexture, WebGLTexture];
+  private maskOf: [string | null, string | null] = [null, null];
   private textTex: WebGLTexture;
   private textCanvas: OffscreenCanvas;
   private uni = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
@@ -259,6 +392,7 @@ export class Compositor {
     this.progs = { clip: this.program(CLIP_FS), trans: this.program(TRANS_FS), final: this.program(FINAL_FS) };
     this.targets = [this.target(), this.target(), this.target()];
     this.mediaTex = [this.texture(), this.texture()];
+    this.maskTex = [this.texture(), this.texture()];
     this.textTex = this.texture();
     this.textCanvas = new OffscreenCanvas(width, height);
     gl.bindVertexArray(gl.createVertexArray());
@@ -320,8 +454,24 @@ export class Compositor {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  private renderClip(clip: Clip, local: number, timeMs: number, mediaAspect: number, slot: 0 | 1, target: Target) {
+  /** Upload a subject mask into a slot (only when it changes). */
+  private uploadMask(slot: 0 | 1, key: string, m: SubjectMaskData | null) {
+    if (this.maskOf[slot] === key) return;
     const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.maskTex[slot]);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    if (m) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, m.w, m.h, 0, gl.RED, gl.UNSIGNED_BYTE, m.data);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]));
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    this.maskOf[slot] = key;
+  }
+
+  private renderClip(clip: Clip, local: number, timeMs: number, mediaAspect: number, slot: 0 | 1, target: Target, hasMask = false) {
+    const gl = this.gl;
+    // a freeze frame holds the whole picture, camera move included
+    const fr = clip.effects.find((e) => e.type === "freeze");
+    if (fr) local = Math.min(local, num(fr.params.at, 0.55));
     const pose: ClipPose = poseAt(clip.keyframes, local);
     const outAspect = this.width / this.height;
     const win = cropWindow(mediaAspect, outAspect, clip.focal, pose);
@@ -331,11 +481,16 @@ export class Compositor {
     const amount = num(grade?.params.amount, grade ? 1 : 0);
     // motion blur follows how fast the frame is moving right now
     const ahead = poseAt(clip.keyframes, Math.min(1, local + 0.02));
-    const mdir: [number, number] = [(ahead.x - pose.x) * 1.5, (ahead.y - pose.y) * 1.5];
+    // streak length ~8x the per-frame movement: visible on pans, strong on whips (templates use it as a look)
+    const mdir: [number, number] = [(ahead.x - pose.x) * 12, (ahead.y - pose.y) * 12];
     const leak = fx.get("lightLeakOverlay");
     const dirBlur = fx.get("directionalBlur");
-    this.draw(this.progs.clip, target.fbo, [this.mediaTex[slot]], (u) => {
+    this.draw(this.progs.clip, target.fbo, [this.mediaTex[slot], this.maskTex[slot]], (u) => {
       gl.uniform1i(u("uTex"), 0);
+      gl.uniform1i(u("uMask"), 1);
+      gl.uniform1f(u("uHasMask"), hasMask ? 1 : 0);
+      gl.uniform4f(u("uFx4"), num(fx.get("parallax3d")?.params.depth, 0), num(fx.get("bgBlur")?.params.amount, 0), num(fx.get("depthFog")?.params.amount, 0), num(fx.get("subjectShadow")?.params.amount, 0));
+      gl.uniform2f(u("uFx5"), num(fx.get("glow")?.params.amount, 0), local);
       gl.uniform4f(u("uWin"), win.cx, win.cy, win.w, win.h);
       gl.uniform3f(u("uRot"), (pose.rotation * Math.PI) / 180, (pose.rotationY * Math.PI) / 180, Math.max(0, Math.min(1, pose.opacity)));
       gl.uniform1f(u("uBlur"), Math.max(0, pose.blur));
@@ -373,6 +528,10 @@ export class Compositor {
       return media.frame(c.assetId, src, key);
     };
     const [fa, fb] = await Promise.all([load(act.a?.clip, act.a?.clip.id ?? "a"), load(act.b?.clip, act.b?.clip.id ?? "b")]);
+    // subject masks only matter for the depth effects (2.5D, background blur, fog, shadow)
+    const DEPTH = new Set(["parallax3d", "bgBlur", "depthFog", "subjectShadow"]);
+    const wantMask = (c?: Clip) => !!c?.assetId && c.effects.some((e) => DEPTH.has(e.type)) && !!media.mask;
+    const [ma, mb] = await Promise.all([wantMask(act.a?.clip) ? media.mask!(act.a!.clip.assetId!) : null, wantMask(act.b?.clip) ? media.mask!(act.b!.clip.assetId!) : null]);
     if (strict) {
       for (const [x, f] of [[act.a, fa], [act.b, fb]] as const) {
         if (x?.clip.assetId && !f) throw new Error(`Couldn't read "${tl.assets[x.clip.assetId]?.name ?? x.clip.assetId}" at ${(timeMs / 1000).toFixed(1)} s.`);
@@ -381,16 +540,17 @@ export class Compositor {
 
     const [ta, tb, tc] = this.targets;
     let shown: Target = ta;
-    if (act.a && fa) { this.upload(0, fa.image); this.renderClip(act.a.clip, act.a.local, timeMs, fa.width / fa.height, 0, ta); }
+    if (act.a && fa) { this.upload(0, fa.image); this.uploadMask(0, `${act.a.clip.assetId}|${!!ma}`, ma); this.renderClip(act.a.clip, act.a.local, timeMs, fa.width / fa.height, 0, ta, !!ma); }
     else { gl.bindFramebuffer(gl.FRAMEBUFFER, ta.fbo); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
     if (act.b && fb && act.transition) {
       this.upload(1, fb.image);
-      this.renderClip(act.b.clip, act.b.local, timeMs, fb.width / fb.height, 1, tb);
+      this.uploadMask(1, `${act.b.clip.assetId}|${!!mb}`, mb);
+      this.renderClip(act.b.clip, act.b.local, timeMs, fb.width / fb.height, 1, tb, !!mb);
       const x = act.transition;
       const id = TRANSITION_IDS[x.type] ?? 1;
       const dir = DIRS[String(x.params.direction ?? "left")] ?? DIRS.left;
       const par: [number, number, number] = [
-        num(x.params.amount ?? x.params.intensity ?? x.params.blur, 0.7),
+        x.type === "splitReveal" ? num(x.params.panes, 3) / 5 : num(x.params.amount ?? x.params.intensity ?? x.params.blur, 0.7),
         num(x.params.softness, 0.12),
         x.type === "spin" ? num(x.params.turns, 0.5) : num(x.params.hue, 30) / 360,
       ];
@@ -413,6 +573,8 @@ export class Compositor {
 
     const hasText = act.texts.length > 0;
     if (hasText) {
+      // canvas text doesn't wait for web fonts: load the clip's font first (cached after once)
+      await Promise.all(act.texts.map((t) => (t.clip.text ? ensureFont(t.clip.text) : undefined)));
       const g = this.textCanvas.getContext("2d")!;
       g.clearRect(0, 0, this.width, this.height);
       for (const t of act.texts) drawText(g, t.clip, t.local, this.width, this.height, bars);
@@ -427,6 +589,10 @@ export class Compositor {
       gl.uniform1i(u("uText"), 1);
       gl.uniform1f(u("uBars"), bars);
       gl.uniform1f(u("uHasText"), hasText ? 1 : 0);
+      const ov = new Map((top?.effects ?? []).map((e) => [e.type, e]));
+      gl.uniform4f(u("uOv1"), num(ov.get("lensFlare")?.params.amount, 0), num(ov.get("lensFlare")?.params.hue, 35) / 360, num(ov.get("particles")?.params.amount, 0), num(ov.get("particles")?.params.hue, 45) / 360);
+      gl.uniform4f(u("uOv2"), num(ov.get("bokeh")?.params.amount, 0), num(ov.get("bokeh")?.params.hue, 30) / 360, num(ov.get("dust")?.params.amount, 0), num(ov.get("vintage")?.params.amount, 0));
+      gl.uniform1f(u("uT"), timeMs / 1000);
     });
   }
 
@@ -444,7 +610,7 @@ export class Compositor {
     const gl = this.gl;
     if (gl.isContextLost()) return;
     for (const t of this.targets) { gl.deleteFramebuffer(t.fbo); gl.deleteTexture(t.tex); }
-    for (const t of [...this.mediaTex, this.textTex]) gl.deleteTexture(t);
+    for (const t of [...this.mediaTex, ...this.maskTex, this.textTex]) gl.deleteTexture(t);
     for (const p of Object.values(this.progs)) gl.deleteProgram(p);
   }
 }

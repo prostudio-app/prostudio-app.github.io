@@ -7,9 +7,14 @@ import { ALL_FORMATS, BlobSource, CanvasSink, Input, type WrappedCanvas } from "
 
 export interface Drawable { image: TexImageSource; width: number; height: number }
 
+/** A photo's subject cut-out: w×h bytes, 255 = subject. */
+export interface SubjectMaskData { w: number; h: number; data: Uint8Array }
+
 export interface MediaSource {
   /** frame of `assetId` at `sourceMs`; `key` separates readers when one asset plays in two clips */
   frame(assetId: string, sourceMs: number, key: string): Promise<Drawable | null>;
+  /** subject cut-out of a photo, if analysis found one (used by the depth effects) */
+  mask?(assetId: string): Promise<SubjectMaskData | null>;
   dispose(): void;
 }
 
@@ -67,7 +72,7 @@ class VideoReader {
   }
 }
 
-export interface AssetBlob { kind: "image" | "video"; blob: Blob }
+export interface AssetBlob { kind: "image" | "video"; blob: Blob; mask?: SubjectMaskData | null }
 
 /** A MediaSource over stored files. `maxEdge` caps decode size (small for preview, output size for export). */
 export class BlobMediaSource implements MediaSource {
@@ -120,6 +125,8 @@ export class BlobMediaSource implements MediaSource {
   private evictIdle(now: number) {
     for (const [id, v] of this.videos) if (now - v.lastCall > BlobMediaSource.IDLE_CALLS) { v.reader.dispose(); this.videos.delete(id); }
   }
+
+  async mask(assetId: string): Promise<SubjectMaskData | null> { return (await this.assets(assetId))?.mask ?? null; }
 
   dispose() {
     this.disposed = true;
@@ -189,6 +196,8 @@ export class VideoElementSource implements MediaSource {
     this.evict();
     return { image: el, width: el.videoWidth, height: el.videoHeight };
   }
+
+  mask(assetId: string): Promise<SubjectMaskData | null> { return this.images.mask(assetId); }
 
   /** Clips not used for a while release their video element (phones limit how many can play). */
   private evict() {

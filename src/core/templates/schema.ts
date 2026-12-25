@@ -47,6 +47,12 @@ export interface TemplateDef {
   scenes: SceneDef[];
   /** accent colour for previews */
   accent: string;
+  /**
+   * v2 mixed transitions: cuts draw from this palette (never the same twice in a row, every one
+   * used before any repeats, impactful ones into hero moments). A scene's own transitionIn is
+   * used only when the template has no palette.
+   */
+  transitionPalette?: { calm: string[]; impact: string[] };
 }
 
 /** Problems in a template definition (empty = valid). */
@@ -70,6 +76,12 @@ export function validateTemplate(t: TemplateDef): string[] {
       if (!(s.transitionIn.beats > 0 && s.transitionIn.beats <= s.beats)) errs.push(`${at}: transition must be shorter than the scene`);
     }
     for (const e of s.effects ?? []) errs.push(...checkEffect(e.type, e.params).map((x) => `${at}: ${x}`));
+  }
+  for (const tr of [...(t.transitionPalette?.calm ?? []), ...(t.transitionPalette?.impact ?? [])]) {
+    errs.push(...checkEffect(tr).map((x) => `${t.id}: palette: ${x}`));
+  }
+  for (const s of t.scenes) {
+    const at = `${t.id}/${s.id}`;
     if (s.text) errs.push(...checkEffect(s.text.animation).map((e) => `${at}: ${e}`));
   }
   return errs;

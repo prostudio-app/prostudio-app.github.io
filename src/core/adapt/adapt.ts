@@ -150,6 +150,32 @@ function expandScenes(t: TemplateDef, n: number, includeAll: boolean): Instance[
 }
 
 const ROLE_PRIORITY: Record<SceneDef["role"], number> = { hero: 0, opener: 1, closer: 2, build: 3, burst: 4, montage: 5 };
+
+/** Which way a clip's camera is moving at its end (for swipes and speed ramps that follow it). */
+function directionOf(c: Clip): string | null {
+  const x = c.keyframes.x, y = c.keyframes.y;
+  const dx = x && x.length > 1 ? x[x.length - 1].v - x[0].v : 0, dy = y && y.length > 1 ? y[y.length - 1].v - y[0].v : 0;
+  if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return null;
+  return Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? "left" : "right") : (dy < 0 ? "up" : "down");
+}
+
+/**
+ * Mixed transitions: choose this cut's transition from the template palette. Impactful ones lead
+ * into hero moments and fast cuts, calm ones elsewhere; never the same twice in a row; every
+ * palette entry is used before any repeats; a match cut when both shots have their subject in the
+ * same place.
+ */
+function pickTransition(pal: { calm: string[]; impact: string[] }, def: SceneDef, prev: Clip, next: Clip, nextMedia: AdaptMedia, prevMedia: AdaptMedia, used: string[], seed: number, k: number): string {
+  const impact = def.role === "hero" || def.role === "burst" || def.role === "closer";
+  const pool = impact ? pal.impact : pal.calm;
+  const last = used[used.length - 1];
+  const sameSpot = Math.hypot(prev.focal.x - next.focal.x, prev.focal.y - next.focal.y) < 0.08 && prevMedia.kind === nextMedia.kind;
+  if (sameSpot && pool.includes("matchCut") && last !== "matchCut") return "matchCut";
+  const fresh = pool.filter((p) => p !== last && !used.includes(p));
+  const options = fresh.length ? fresh : pool.filter((p) => p !== last);
+  const list = options.length ? options : pool;
+  return list[Math.floor(jitter(seed, `t${k}`, def.id) * list.length) % list.length];
+}
 /** how much of the time a scene deserves compared with its template length */
 const ROLE_WEIGHT: Record<SceneDef["role"], number> = { hero: 1.6, opener: 1.35, closer: 1.3, build: 1, montage: 0.9, burst: 0.6 };
 
@@ -265,6 +291,7 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
   const windowsUsed = new Map<string, Set<number>>();
   const shared: EffectRef[] = [{ type: t.grade.type, params: withDefaults(t.grade.type, t.grade.params) }, ...(t.globalEffects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) }))];
   let flip = false;
+  const usedTransitions: string[] = [];
 
   instances.forEach((ins, k) => {
     const m = assigned[k]!;
@@ -298,9 +325,14 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
     main.clips.push(clip);
     let transitionIn: ScenePlan["transitionIn"];
     if (k > 0 && ins.def.transitionIn && halfT[k] > 0) {
+      const type = t.transitionPalette ? pickTransition(t.transitionPalette, ins.def, main.clips[k - 1], clip, m, assigned[k - 1]!, usedTransitions, seed, k) : ins.def.transitionIn.type;
+      usedTransitions.push(type);
+      const params = { ...withDefaults(type, type === ins.def.transitionIn.type ? ins.def.transitionIn.params : {}) };
+      // swipes and speed ramps follow the outgoing shot's camera move
+      if ("direction" in params) params.direction = directionOf(main.clips[k - 1]) ?? params.direction;
       const x: Transition = {
-        id: `x${k}`, trackId: main.id, fromClipId: `c${k}`, toClipId: clip.id, type: ins.def.transitionIn.type,
-        durationMs: halfT[k] * 2, params: withDefaults(ins.def.transitionIn.type, ins.def.transitionIn.params),
+        id: `x${k}`, trackId: main.id, fromClipId: `c${k}`, toClipId: clip.id, type,
+        durationMs: halfT[k] * 2, params,
       };
       tl.transitions.push(x);
       transitionIn = { type: x.type, durationMs: x.durationMs };
