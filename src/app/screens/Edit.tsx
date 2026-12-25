@@ -103,7 +103,7 @@ export function EditScreen({ id }: { id: string }) {
   const template = templateById(edit.templateId)!;
   // changes that ask for a different edit release the frozen scenes; text and replacements keep them
   const update = (patch: Partial<EditSettings>) => {
-    const reshuffle = "seed" in patch || "templateId" in patch || "includeAll" in patch || "music" in patch;
+    const reshuffle = "seed" in patch || "templateId" in patch || "includeAll" in patch || "music" in patch || "durationMs" in patch;
     const base = editRef.current ?? edit;
     const next: EditSettings = { ...base, ...(reshuffle ? { locked: undefined } : {}), ...patch, manual: false };
     editRef.current = next;

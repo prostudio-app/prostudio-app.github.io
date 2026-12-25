@@ -31,6 +31,7 @@ export async function generateEdit(project: Project, media: MediaItem[], edit: E
   const beatsMs = music.kind === "upload" && song && music.beatsMs.length > 8 ? music.beatsMs : undefined;
   const result = adaptTemplate(t, usableMedia(media), {
     output: project.timeline.output, seed: edit.seed, pins: { ...edit.locked, ...edit.pins }, includeAll: edit.includeAll, title: edit.title, outro: edit.outro, beatsMs,
+    targetDurationMs: edit.durationMs ?? undefined,
   });
   const tl = result.timeline;
   const style = musicStyle(t, edit);

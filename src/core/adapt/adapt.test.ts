@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adaptTemplate, averageSpeed, chooseWindow, type AdaptMedia } from "./adapt";
+import { adaptTemplate, allocateBeats, averageSpeed, chooseWindow, type AdaptMedia } from "./adapt";
 import { DEMO_TEMPLATES, TEMPLATES, templateById } from "../templates/library";
 import { CATEGORIES } from "../templates/families";
 import { validateTemplate } from "../templates/schema";
@@ -206,5 +206,54 @@ describe("window choice", () => {
     const w = chooseWindow(v, 2000);
     expect(w).toBeGreaterThanOrEqual(6000);
     expect(w + 2000).toBeLessThanOrEqual(12000);
+  });
+});
+
+describe("duration engine", () => {
+  // the brief's example: 10 photos and 3 videos, arranged within the chosen length
+  const tenAndThree = (): AdaptMedia[] => [
+    ...Array.from({ length: 10 }, (_, i) => photo(i + 1, { quality: 50 + i * 4 })),
+    ...Array.from({ length: 3 }, (_, i) => video(i + 1, 5000 + i * 3000, { motion: 0.03 + i * 0.02 })),
+  ];
+  const lengths = [15, 30, 45, 60, 90, 120].map((s) => s * 1000);
+  for (const id of ["cinematic-rise", "beat-rush", "soft-memories", "wanderlust", "showcase"]) {
+    for (const target of lengths) {
+      it(`${id}: ${target / 1000} s is hit exactly, on the beat, without gaps`, () => {
+        const t = templateById(id)!;
+        const r = adaptTemplate(t, tenAndThree(), { output: out, targetDurationMs: target, title: "Hi" });
+        expect(r.durationMs).toBe(target);
+        expect(validateTimeline(r.timeline)).toEqual([]);
+        expect(coverageGaps(r)).toEqual([]);
+        expect(r.timeline.targetDurationMs).toBe(target);
+        // every cut except the final end sits on the beat grid
+        const beat = 60000 / t.bpm;
+        for (const x of r.timeline.transitions) {
+          const to = r.timeline.tracks[0].clips.find((c) => c.id === x.toClipId)!;
+          const b = (to.startMs + x.durationMs / 2) / beat;
+          expect(Math.abs(b * 2 - Math.round(b * 2))).toBeLessThan(0.05); // whole or half beats
+        }
+        // clips are not all the same length
+        expect(new Set(r.plan.map((p) => Math.round(p.durationMs / 50))).size).toBeGreaterThan(1);
+        // all 13 items are arranged within the length (each gets at least ~0.6 s)
+        expect(new Set(r.plan.map((p) => p.mediaId)).size).toBe(13);
+      });
+    }
+  }
+
+  it("a custom length and changing it after generating both work", () => {
+    const t = templateById("wanderlust")!;
+    const a = adaptTemplate(t, tenAndThree(), { output: out, targetDurationMs: 37_500 });
+    const b = adaptTemplate(t, tenAndThree(), { output: out, targetDurationMs: 22_000 });
+    expect([a.durationMs, b.durationMs]).toEqual([37_500, 22_000]);
+    expect(b.plan.length).toBeLessThan(a.plan.length);
+  });
+
+  it("gives important scenes more time", () => {
+    const t = templateById("cinematic-rise")!;
+    const beats = allocateBeats(t.scenes, 40);
+    expect(beats.reduce((x, y) => x + y, 0)).toBe(40);
+    const hero = beats[t.scenes.findIndex((s) => s.role === "hero")];
+    const montage = beats[t.scenes.findIndex((s) => s.role === "montage")];
+    expect(hero).toBeGreaterThan(montage);
   });
 });

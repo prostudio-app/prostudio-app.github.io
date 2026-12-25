@@ -3,7 +3,7 @@
  * The ProjectStore interface is what the app uses; an S3/cloud implementation can be added later
  * without changing the screens.
  */
-import { createEmptyTimeline, validateTimeline, type AspectRatio, type Timeline } from "../schema/timeline";
+import { createEmptyTimeline, migrateTimeline, validateTimeline, type AspectRatio, type Timeline } from "../schema/timeline";
 import type { ProbedMedia } from "../media/probe";
 import type { MediaAnalysis } from "../analysis/analyze";
 import { newId } from "../util/id";
@@ -33,6 +33,8 @@ export interface EditSettings {
   music?: MusicChoice;
   /** true once the user changed the timeline in the advanced editor: no automatic regeneration */
   manual?: boolean;
+  /** the total length the user chose (ms), or null/absent for "the template decides" */
+  durationMs?: number | null;
 }
 
 export type MusicChoice =
@@ -112,6 +114,7 @@ export class IndexedDBProjectStore implements ProjectStore {
     const t = await this.tx(["projects"], "readonly");
     const p = (await req(t.objectStore("projects").get(id))) as Project | undefined;
     if (!p) return null;
+    p.timeline = migrateTimeline(p.timeline); // projects saved by older versions keep working
     const errs = validateTimeline(p.timeline);
     if (errs.length) throw new Error(`Project "${p.name}" has an invalid timeline: ${errs[0]}`);
     return p;

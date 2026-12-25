@@ -38,6 +38,8 @@ export interface AdaptOptions {
   pins?: Record<string, string>;
   /** beat times from the music engine (phase 6); without them the template's bpm is used */
   beatsMs?: number[];
+  /** the total length the user chose (ms); the edit hits it exactly. Without it the template decides. */
+  targetDurationMs?: number;
 }
 
 /** What the engine decided for one scene, for the storyboard and for tests. */
@@ -148,15 +150,57 @@ function expandScenes(t: TemplateDef, n: number, includeAll: boolean): Instance[
 }
 
 const ROLE_PRIORITY: Record<SceneDef["role"], number> = { hero: 0, opener: 1, closer: 2, build: 3, burst: 4, montage: 5 };
+/** how much of the time a scene deserves compared with its template length */
+const ROLE_WEIGHT: Record<SceneDef["role"], number> = { hero: 1.6, opener: 1.35, closer: 1.3, build: 1, montage: 0.9, burst: 0.6 };
+
+/** Scene count for a chosen length: the template's natural pace, within what the length allows. */
+function sceneCountFor(t: TemplateDef, targetBeats: number, mediaCount: number): number {
+  const typical = t.scenes.reduce((a, s) => a + s.beats * (s.repeat ? (s.repeat[0] + s.repeat[1]) / 2 : 1), 0)
+    / t.scenes.reduce((a, s) => a + (s.repeat ? (s.repeat[0] + s.repeat[1]) / 2 : 1), 0);
+  const natural = Math.round(targetBeats / typical);
+  // every item gets a place whenever each can have at least ~0.6 s (the brief: "arrange all media")
+  const beatMs = 60000 / t.bpm;
+  const feasible = Math.floor(targetBeats / Math.max(1, Math.ceil(600 / beatMs)));
+  const all = Math.min(mediaCount, feasible);
+  // long edits reuse media (other moments of a clip, other crops); never more than 3 uses per item
+  return Math.max(1, all, Math.min(natural, Math.max(mediaCount, 1) * 3, Math.floor(targetBeats)));
+}
+
+/**
+ * Share `targetBeats` between the scenes by importance (role × template length), in whole beats
+ * where possible (half beats when the length is tight), so the total is exact and clips differ.
+ */
+export function allocateBeats(defs: SceneDef[], targetBeats: number): number[] {
+  const unit = targetBeats >= defs.length ? 1 : 0.5;
+  const units = Math.round(targetBeats / unit);
+  const w = defs.map((d) => d.beats * ROLE_WEIGHT[d.role]);
+  const sum = w.reduce((a, b) => a + b, 0);
+  const raw = w.map((x) => (x / sum) * units);
+  const out = raw.map((r) => Math.max(1, Math.floor(r)));
+  let left = units - out.reduce((a, b) => a + b, 0);
+  // largest remainders first; take back from the biggest scenes if the minimums overshot
+  const order = raw.map((r, i) => [r - Math.floor(r), i] as const).sort((a, b) => b[0] - a[0]).map(([, i]) => i);
+  for (let k = 0; left > 0; k = (k + 1) % order.length) { out[order[k]]++; left--; }
+  while (left < 0) { const i = out.indexOf(Math.max(...out)); if (out[i] <= 1) break; out[i]--; left++; }
+  return out.map((u) => u * unit);
+}
 
 export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOptions): AdaptResult {
   if (!media.length) throw new Error("Add at least one photo or video first.");
   const seed = opts.seed ?? 1;
   const out = opts.output;
-  const instances = expandScenes(t, media.length, !!opts.includeAll);
+  const beatMs = 60000 / t.bpm;
+  const target = opts.targetDurationMs && opts.targetDurationMs >= 3000 ? Math.round(opts.targetDurationMs) : undefined;
+  // beats available inside the chosen length (music beats when known, else the template tempo)
+  const targetBeats = target === undefined ? 0
+    : opts.beatsMs && opts.beatsMs.length > 1 ? Math.max(1, opts.beatsMs.filter((b) => b <= target - 200).length - 1 + 0)
+      : Math.max(1, Math.floor(target / beatMs));
+  const instances = target === undefined
+    ? expandScenes(t, media.length, !!opts.includeAll)
+    : expandScenes(t, opts.includeAll ? Math.max(media.length, sceneCountFor(t, targetBeats, media.length)) : sceneCountFor(t, targetBeats, media.length), true);
+  const sceneBeats = target === undefined ? instances.map((i) => i.def.beats) : allocateBeats(instances.map((i) => i.def), targetBeats);
 
   // ---- timing: scene boundaries on the beat grid
-  const beatMs = 60000 / t.bpm;
   const beatTime = (b: number): number => {
     const bs = opts.beatsMs;
     if (bs && bs.length > 1) {
@@ -169,9 +213,16 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
   };
   const bounds: number[] = [0];
   let beat = 0;
-  for (const ins of instances) { beat += ins.def.beats; bounds.push(Math.round(beatTime(beat))); }
+  for (let k = 0; k < instances.length; k++) { beat += sceneBeats[k]; bounds.push(Math.round(beatTime(beat))); }
+  // a chosen length is hit exactly: the closing scene runs to the very end
+  if (target !== undefined) bounds[bounds.length - 1] = Math.max(bounds[bounds.length - 2] + 300, target);
   const total = bounds[bounds.length - 1];
-  const halfT = instances.map((ins, k) => (k > 0 && ins.def.transitionIn ? Math.round((beatTime(ins.def.transitionIn.beats) - beatTime(0)) / 2) : 0));
+  const halfT = instances.map((ins, k) => {
+    if (k === 0 || !ins.def.transitionIn) return 0;
+    const want = Math.round((beatTime(ins.def.transitionIn.beats) - beatTime(0)) / 2);
+    // never longer than a third of either neighbouring scene (short scenes in short edits)
+    return Math.max(0, Math.min(want, Math.floor((bounds[k] - bounds[k - 1]) / 3), Math.floor((bounds[k + 1] - bounds[k]) / 3)));
+  });
   // each clip covers its scene plus half of each transition it takes part in
   const clipStart = (k: number) => Math.max(0, bounds[k] - halfT[k]);
   const clipEnd = (k: number) => Math.min(total, bounds[k + 1] + (k + 1 < instances.length ? halfT[k + 1] : 0));
@@ -208,6 +259,7 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
   const tl = createEmptyTimeline(out.aspect, out.fps);
   tl.output = { ...out };
   tl.template = { id: t.id, version: t.version };
+  if (target !== undefined) tl.targetDurationMs = target;
   const main = tl.tracks[0];
   const plan: ScenePlan[] = [];
   const windowsUsed = new Map<string, Set<number>>();
