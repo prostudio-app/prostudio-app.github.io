@@ -38,8 +38,10 @@ src/core/            framework-free engine (no React) — reusable by mobile ada
   templates/         3 template definitions (phase 3)
   adapt/             4 template adaptation (phase 3)
   timeline/          5 timeline generation (phase 4)
-  render/            6/7 compositor + effect library (phase 5); grader (phase 0)
-  audio/             beat detection, mixing (phase 6)
+  render/            6/7 compositor (WebGL2), timeline maths, looks, text, frame reader
+  audio/             beat detection, built-in music generator, soundtrack mixing (phase 6)
+  edit/              editing operations + undo/redo history (advanced editor)
+  effects/           effect catalogue (names, parameters, defaults)
   storage/           8 projects + media on the device
   export/            9 export to MP4
   device/            capability checks
@@ -59,12 +61,25 @@ template (JSON) ──adaptation engine (+media, +music)──▶ Timeline JSON
                (renderer, real time)              (renderer, frame by frame → MP4)
 ```
 
-## Rendering backends
+## Rendering
 
-`render/grader.ts` (phase 0) shows the pattern every renderer follows: WebGPU when it passes a
-colour self-test, WebGL2 otherwise, identical shader maths on both. The self-test exists because
-some devices report WebGPU but can't hand its pictures to the video encoder, which produced
-black exports during phase-0 testing.
+The compositor (`render/compositor.ts`) uses **WebGL2 on every device**: phase-0 testing showed
+that some devices report WebGPU but can't hand its pictures to the video encoder (black exports),
+while WebGL2 is available on every target phone. One code path draws both the live preview and
+every exported frame, so the export matches the preview; the acceptance test measures it.
+
+## Sound
+
+Built-in music is composed on the device by `audio/generate.ts` (Web Audio synthesis): no
+licence question, and its beats are exact. User songs are analysed by `audio/beats.ts` and the
+edit is re-timed to their beats. `audio/mix.ts` produces one soundtrack used by both the
+preview player and the exporter.
+
+## Offline and mobile apps
+
+The build generates `sw.js`: the app shell and assets are precached, and the vision engine and
+models are cached on first use. `android/` and `ios/` are Capacitor 8 projects that wrap the
+same build (see docs/MOBILE.md).
 
 ## Storage
 

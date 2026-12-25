@@ -1,22 +1,37 @@
-# Rendering engine
+# Rendering engine (as built)
 
-## Today (phase 0)
+`src/core/render/compositor.ts`. Input: a timeline and a time in ms. Output: one frame on a
+canvas. The live preview (`app/components/Player.tsx`) and the exporter
+(`core/export/exportTimeline.ts`) both call `render(timeline, ms, media)`.
 
-`src/core/render/grader.ts`: one colour-grading shader on WebGPU (zero-copy external texture or
-copy mode) or WebGL2. A colour self-test picks the backend. `src/core/export/gradeExport.ts`
-decodes a file, grades every frame and encodes H.264 + AAC MP4 with Mediabunny.
+## Per frame
 
-## Design for phase 5 (compositor)
+1. `activeAt(timeline, ms)` (timeline-math.ts): the clip on screen, or the two clips and the
+   progress of a transition, and the visible text clips. After the end, the last clip holds.
+2. Source time per clip: `inMs + ∫ speed` (speed ramps are integrated, so time never runs
+   backwards); held on the last frame if the source ends: never a black frame.
+3. Frames come from `BlobMediaSource`: photos decoded once; videos read in order by a WebCodecs
+   (Mediabunny) reader per clip; jumps restart the reader slightly earlier and step forward.
+4. **Clip pass** (one texture per clip): cover crop around the focal point
+   (`cropWindow`), camera move from keyframes, rotation and 3D swing, blur, colour look with split
+   toning (`looks.ts`), vignette, grain, RGB split, motion blur along the move, directional blur,
+   light-leak overlay, split screen, parallax.
+5. **Transition pass**: 15 shaders: cut, cross-dissolve, blur dissolve, whip pan, zoom punch,
+   flash, glitch, light leak, film burn, spin, 3D cube, mask wipe, circle reveal, slide, dip to
+   black.
+6. **Final pass**: cinema bars (letterbox on landscape, bars on portrait), then the text layer:
+   `text.ts` draws the 5 title animations with Canvas 2D.
 
-- **Input:** timeline JSON + a time `t` (ms). **Output:** one frame.
-- **Per frame:** find the active clips (and the active transition), get each clip's source frame
-  at `source.inMs + speed-integrated time`, apply the clip's keyframed transform, effects and
-  grade, composite the layers in track order, apply the transition shader between the two clips.
-- **Preview:** `t` follows the audio clock; frames come from `<video>` elements or a decoder
-  cache, at reduced resolution when the phone can't keep up.
-- **Export:** steps through `t = n / fps` exactly, decodes frames with WebCodecs, renders at the
-  output size, encodes with Mediabunny, mixes audio with OfflineAudioContext.
-- **Same code path** for preview and export, so they match; an automated test compares frames.
-- **Effect library:** each effect is a shader module plus a parameter schema and defaults,
-  registered by name (`whipPan`, `glitch.rgbSplit`, `blur.directional`…). Templates reference
-  names, never code.
+## Export
+
+Frames are rendered at the output size for `n / fps`, added to a Mediabunny `CanvasSource`
+(H.264 or HEVC, falling back when the phone can't encode a size or codec), and the mixed
+soundtrack is encoded as AAC when the device supports it.
+
+## Tests
+
+- `timeline-math.test.ts`: easing, ramps, source time, active clips, crop window.
+- `tests/e2e/p5_compositor.json`: pixel checks (not black, motion, bars, flash midpoint, title,
+  seeking back gives the same frame).
+- `tests/e2e/p9_acceptance.json`: export matches the preview at 5 points (block-averaged
+  difference; per-pixel comparison of fine detail across different resolutions is meaningless).

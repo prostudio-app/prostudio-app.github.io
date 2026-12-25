@@ -40,6 +40,6 @@ export function BlobImage({ blob, alt = "", className = "" }: { blob: Blob | nul
   return url ? <img src={url} alt={alt} className={className} draggable={false} /> : <div className={`bg-panel2 ${className}`} />;
 }
 
-export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-3xl border border-line bg-panel p-4 ${className}`}>{children}</section>;
+export function Card({ children, className = "", "data-testid": testId }: { children: ReactNode; className?: string; "data-testid"?: string }) {
+  return <section className={`rounded-3xl border border-line bg-panel p-4 ${className}`} data-testid={testId}>{children}</section>;
 }

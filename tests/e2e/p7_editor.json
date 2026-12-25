@@ -1,0 +1,122 @@
+{
+ "url": "http://127.0.0.1:8766/#/",
+ "load": 3000,
+ "steps": [
+  {
+   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"New video\")); if(!b) return 'NO BUTTON New video'; b.click(); return 'clicked New video'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<60000){ const v=(()=>{ try { return location.hash.startsWith('#/project/') && document.querySelector('[data-testid=media-summary]')?.textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "project",
+   "expect": "0 photos"
+  },
+  {
+   "files": {
+    "selector": "#add-media",
+    "paths": [
+     "${MEDIA}/set/photo01.jpg",
+     "${MEDIA}/set/photo03.jpg",
+     "${MEDIA}/set/photo05.jpg",
+     "${MEDIA}/set/photo07.jpg",
+     "${MEDIA}/set/clip1.mp4"
+    ]
+   }
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<180000){ const v=(()=>{ try { return document.querySelector('[data-testid=media-grid]')?.children.length === 5 && document.querySelector('[data-testid=media-summary]').textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "imported"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<900000){ const v=(()=>{ try { return !document.querySelector('[data-testid=analysis-status]') && 'analysed'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "analysis",
+   "expect": "analysed"
+  },
+  {
+   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Choose a template\")); if(!b) return 'NO BUTTON Choose a template'; b.click(); return 'clicked Choose a template'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<20000){ const v=(()=>{ try { return document.querySelectorAll('[data-testid=template-list] li').length === 5 && 'gallery'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "gallery",
+   "expect": "gallery"
+  },
+  {
+   "eval": "(()=>{ const card=[...document.querySelectorAll('[data-testid=template-list] li')].find(li=>li.textContent.includes(\"Showcase\")); card.querySelector('button').click(); return 'picked Showcase'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<60000){ const v=(()=>{ try { return document.querySelector('[data-testid=player-canvas]')?.__seek && document.querySelectorAll('[data-testid=scene]').length > 0 && 'edit ready'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "edit",
+   "expect": "edit ready"
+  },
+  {
+   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Advanced editor\")); if(!b) return 'NO BUTTON Advanced editor'; b.click(); return 'clicked Advanced editor'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<30000){ const v=(()=>{ try { return location.hash.endsWith('/editor') && document.querySelectorAll('[data-testid=tl-clip]').length > 3 && document.querySelectorAll('[data-testid=tl-clip]').length + ' clips'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "editor",
+   "expect": "clips"
+  },
+  {
+   "eval": "(async()=>{ window.__n0=document.querySelectorAll('[data-testid=tl-clip]').length; const c=document.querySelector('[data-testid=player-canvas]'); const first=document.querySelector('[data-testid=tl-clip]'); first.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:5,pointerId:1})); document.querySelector('[data-testid=timeline]').dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:1})); await new Promise(r=>setTimeout(r,300)); return document.querySelector('[data-testid=inspector]') ? 'clip selected, inspector open' : 'NO INSPECTOR'; })()",
+   "log": "select",
+   "expect": "inspector open"
+  },
+  {
+   "eval": "(async()=>{ const r=document.querySelector('[data-testid=ruler]').getBoundingClientRect(); document.querySelector('[data-testid=ruler]').dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:r.left+60*1.0})); await new Promise(r=>setTimeout(r,800)); return document.querySelector('[data-testid=editor-playhead]').textContent; })()",
+   "log": "seek by ruler",
+   "expect": "^1\\.00s"
+  },
+  {
+   "eval": "(async()=>{ (()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Split\")); if(!b) return 'NO BUTTON Split'; b.click(); return 'clicked Split'; })(); await new Promise(r=>setTimeout(r,800)); return 'clips ' + window.__n0 + ' -> ' + document.querySelectorAll('[data-testid=tl-clip]').length; })()",
+   "log": "split",
+   "expect": "clips (\\d+) -> (?!\\1)\\d+"
+  },
+  {
+   "eval": "(async()=>{ const n1=document.querySelectorAll('[data-testid=tl-clip]').length; (()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Undo\")); if(!b) return 'NO BUTTON Undo'; b.click(); return 'clicked Undo'; })(); await new Promise(r=>setTimeout(r,600)); const n2=document.querySelectorAll('[data-testid=tl-clip]').length; (()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Redo\")); if(!b) return 'NO BUTTON Redo'; b.click(); return 'clicked Redo'; })(); await new Promise(r=>setTimeout(r,600)); return 'after split ' + n1 + ', undo ' + n2 + ', redo ' + document.querySelectorAll('[data-testid=tl-clip]').length; })()",
+   "log": "undo/redo",
+   "expect": "after split (\\d+), undo (\\d+), redo \\1"
+  },
+  {
+   "eval": "(async()=>{ const all=[...document.querySelectorAll('[data-testid=tl-clip]')]; const last=all[all.length-1]; const id=last.dataset.clip; last.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:500,pointerId:2})); const tlEl=document.querySelector('[data-testid=timeline]'); tlEl.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:-2000,pointerId:2})); tlEl.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:2})); await new Promise(r=>setTimeout(r,800)); const first=document.querySelector('[data-testid=tl-clip]').dataset.clip; return first===id ? 'last clip dragged to the front' : 'NOT MOVED (first=' + first + ', dragged=' + id + ')'; })()",
+   "log": "drag reorder",
+   "expect": "dragged to the front"
+  },
+  {
+   "eval": "(async()=>{ const p=(async()=>{ const db=await new Promise((r)=>{const q=indexedDB.open('prostudio'); q.onsuccess=()=>r(q.result);}); const all=await new Promise((r)=>{const q=db.transaction('projects').objectStore('projects').getAll(); q.onsuccess=()=>r(q.result);}); db.close(); return all[0]; })(); const c=p.timeline.tracks[0].clips[1]; const el=document.querySelector('[data-clip=\"'+c.id+'\"] [data-testid=trim-handle]'); el.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:100,pointerId:3})); const tlEl=document.querySelector('[data-testid=timeline]'); tlEl.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:160,pointerId:3})); tlEl.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:3})); await new Promise(r=>setTimeout(r,800)); const q=(async()=>{ const db=await new Promise((r)=>{const q=indexedDB.open('prostudio'); q.onsuccess=()=>r(q.result);}); const all=await new Promise((r)=>{const q=db.transaction('projects').objectStore('projects').getAll(); q.onsuccess=()=>r(q.result);}); db.close(); return all[0]; })(); const after=q.timeline.tracks[0].clips.find(x=>x.id===c.id); return 'trim ' + c.durationMs + ' -> ' + after.durationMs + ' ms'; })()",
+   "log": "trim handle",
+   "expect": "trim (\\d+) -> (?!\\1)\\d+ ms"
+  },
+  {
+   "eval": "(async()=>{ const second=document.querySelectorAll('[data-testid=tl-clip]')[1]; second.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:5,pointerId:4})); document.querySelector('[data-testid=timeline]').dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:4})); await new Promise(r=>setTimeout(r,400)); (()=>{ const s=document.querySelector('[data-testid=transition-select]'); const set=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set; set.call(s,\"glitch\"); s.dispatchEvent(new Event('change',{bubbles:true})); return 'set glitch'; })(); await new Promise(r=>setTimeout(r,600)); (()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"RGB split\")); if(!b) return 'NO BUTTON RGB split'; b.click(); return 'clicked RGB split'; })(); await new Promise(r=>setTimeout(r,600)); (()=>{ const s=document.querySelector('[data-testid=motion-select]'); const set=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set; set.call(s,\"spinIn\"); s.dispatchEvent(new Event('change',{bubbles:true})); return 'set spinIn'; })(); await new Promise(r=>setTimeout(r,600)); const q=(async()=>{ const db=await new Promise((r)=>{const q=indexedDB.open('prostudio'); q.onsuccess=()=>r(q.result);}); const all=await new Promise((r)=>{const q=db.transaction('projects').objectStore('projects').getAll(); q.onsuccess=()=>r(q.result);}); db.close(); return all[0]; })(); const id=second.dataset.clip; const c=q.timeline.tracks[0].clips.find(x=>x.id===id); return 'transition ' + q.timeline.transitions.find(x=>x.toClipId===id)?.type + ' | rgbSplit ' + c.effects.some(e=>e.type==='rgbSplit') + ' | spin ' + !!c.keyframes.rotation; })()",
+   "log": "inspector edits",
+   "expect": "transition glitch \\| rgbSplit true \\| spin true"
+  },
+  {
+   "eval": "(async()=>{ const t=document.querySelector('[data-testid=tl-text]'); if(!t) return 'NO TEXT CLIP'; t.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); await new Promise(r=>setTimeout(r,400)); const i=document.querySelector('[data-testid=text-content]'); const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set; set.call(i,'Grand Opening'); i.dispatchEvent(new Event('input',{bubbles:true})); i.dispatchEvent(new FocusEvent('blur',{bubbles:false})); i.dispatchEvent(new FocusEvent('focusout',{bubbles:true})); await new Promise(r=>setTimeout(r,800)); const q=(async()=>{ const db=await new Promise((r)=>{const q=indexedDB.open('prostudio'); q.onsuccess=()=>r(q.result);}); const all=await new Promise((r)=>{const q=db.transaction('projects').objectStore('projects').getAll(); q.onsuccess=()=>r(q.result);}); db.close(); return all[0]; })(); return 'text: ' + q.timeline.tracks.find(x=>x.kind==='text').clips[0].text.content; })()",
+   "log": "edit text",
+   "expect": "text: Grand Opening"
+  },
+  {
+   "wait": 300,
+   "shot": "p7_editor"
+  },
+  {
+   "eval": "location.reload(); 'reloading'"
+  },
+  {
+   "wait": 4000,
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<30000){ const v=(()=>{ try { return document.querySelectorAll('[data-testid=tl-clip]').length > 0 && document.querySelector('[data-testid=tl-text]')?.textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "after reload",
+   "expect": "Grand Opening"
+  },
+  {
+   "eval": "(async()=>{ (()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Done\")); if(!b) return 'NO BUTTON Done'; b.click(); return 'clicked Done'; })(); await new Promise(r=>setTimeout(r,2500)); return document.querySelector('[data-testid=manual-note]') ? 'edit screen keeps the hand edits and says so' : 'NO MANUAL NOTE'; })()",
+   "log": "manual protection",
+   "expect": "keeps the hand edits"
+  },
+  {
+   "eval": "document.documentElement.scrollWidth + ' page width'",
+   "log": "fits phone",
+   "expect": "^390 "
+  }
+ ]
+}

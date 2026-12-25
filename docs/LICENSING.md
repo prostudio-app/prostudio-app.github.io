@@ -10,6 +10,7 @@ adding one.
 | react, react-dom | 19.3.1 | MIT | UI |
 | mediabunny | 1.66.8 | MPL-2.0 | used unmodified; MPL is file-level: changes to its files would have to be published |
 | @mediapipe/tasks-vision | 1.5.0 | Apache-2.0 | face and object detection; its wasm engine is copied into the site at build time |
+| @capacitor/core, @capacitor/android, @capacitor/ios | 8.7.2 | MIT | native app wrappers |
 
 ## Models (shipped in public/models)
 
@@ -24,15 +25,20 @@ adding one.
 
 ## Build and test tools (not shipped)
 
-vite 8.4.6 (MIT), @vitejs/plugin-react 6.4.0 (MIT), typescript 7.1.2 (Apache-2.0),
+vite 8.4.6 (MIT), @capacitor/cli 8.7.2 (MIT), @types/node 22 (MIT), @vitejs/plugin-react 6.4.0 (MIT), typescript 7.1.2 (Apache-2.0),
 tailwindcss and @tailwindcss/vite 4.3.5 (MIT), vitest 5.1.2 (MIT), @types/react 19.3.4 and
 @types/react-dom 19.3.0 (MIT), @webgpu/types 0.1.74 (BSD-3-Clause).
 
 ## Planned (to verify before use)
 
 - MediaPipe interactive segmentation (later phases): Apache-2.0.
-- Music library: CC0 / public-domain tracks only, each listed here with its source.
 - Sample media for template previews: CC0 or self-made only.
+
+## Music
+
+Built-in music is composed on the device by `src/core/audio/generate.ts` (our own code, Web Audio
+synthesis): no samples or recordings from anyone else, so it is free to use anywhere. Users may
+add their own songs; they are responsible for having the right to use them.
 
 ## Rejected
 

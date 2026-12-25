@@ -17,8 +17,10 @@ export interface PlayerAudio {
  * Live preview: the compositor draws the timeline at preview size in real time. If a frame takes
  * longer than real time, the next one jumps ahead, so the picture stays in sync with the music.
  */
-export function Player({ timeline, assets, audio, onTime }: {
+export function Player({ timeline, assets, audio, onTime, seekTo }: {
   timeline: Timeline; assets: (id: string) => Promise<AssetBlob | null>; audio?: PlayerAudio; onTime?: (ms: number) => void;
+  /** ask the player to jump to a time (a new object each request) */
+  seekTo?: { ms: number };
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const comp = useRef<Compositor | null>(null);
@@ -86,6 +88,8 @@ export function Player({ timeline, assets, audio, onTime }: {
   }, [playing, duration]);
 
   const seek = (ms: number) => { state.current.time = ms; if (playing) setPlaying(false); draw(ms); };
+  useEffect(() => { if (seekTo) seek(Math.max(0, Math.min(seekTo.ms, duration))); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seekTo]);
 
   return (
     <div className="overflow-hidden rounded-3xl border border-line bg-black" data-testid="player">

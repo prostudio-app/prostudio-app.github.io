@@ -66,7 +66,12 @@ export function EditScreen({ id }: { id: string }) {
       const m = await store.listMedia(id);
       setMedia(m);
       setThumbs(Object.fromEntries(await Promise.all(m.map(async (x) => [x.id, await store.getThumbnail(x.id)] as const))));
-      await run(p, m, p.edit); // regenerate from the saved settings: media may have changed meanwhile
+      if (p.edit.manual) {
+        // hand-edited in the advanced editor: show it as it is, never regenerate silently
+        setProject(p);
+        setPlan([]); // the storyboard describes generated edits; the editor shows hand edits
+        setDuration(p.timeline.tracks[0].clips.reduce((a, c) => Math.max(a, c.startMs + c.durationMs), 0));
+      } else await run(p, m, p.edit); // regenerate from the saved settings: media may have changed meanwhile
     })().catch((e) => setError((e as Error).message));
   }, [id, run]);
 
@@ -91,7 +96,7 @@ export function EditScreen({ id }: { id: string }) {
   if (!project?.edit) return <div className="min-h-screen"><TopBar title="Loading…" back={href({ name: "project", id })} />{error && <p className="p-4 text-bad">{error}</p>}</div>;
   const edit = project.edit;
   const template = templateById(edit.templateId)!;
-  const update = (patch: Partial<EditSettings>) => run(project, media, { ...edit, ...patch });
+  const update = (patch: Partial<EditSettings>) => run(project, media, { ...edit, ...patch, manual: false });
   const byId = new Map(media.map((m) => [m.id, m]));
   const assetBlob = async (assetId: string): Promise<AssetBlob | null> => {
     const m = byId.get(assetId);
@@ -154,6 +159,15 @@ export function EditScreen({ id }: { id: string }) {
         {error && <p className="rounded-2xl border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
 
         <Player timeline={project.timeline} assets={assetBlob} audio={playerAudio} />
+
+        <div className="grid grid-cols-1 gap-2">
+          <Button onClick={() => navigate({ name: "editor", id })} data-testid="open-editor">✎ Advanced editor (timeline, trims, effects)</Button>
+          {edit.manual && (
+            <p className="rounded-2xl border border-accent/40 bg-accent/10 p-3 text-xs text-[#c9c3ff]" data-testid="manual-note">
+              You edited this by hand. The changes below (regenerate, template, media, music, text) rebuild the edit and replace your hand edits.
+            </p>
+          )}
+        </div>
 
         <Card>
           <div className="grid grid-cols-2 gap-2">

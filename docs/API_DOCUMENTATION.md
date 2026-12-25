@@ -51,6 +51,31 @@ Pure picture maths: `toGray`, `meanStd`, `sharpness`, `colorfulness`, `histogram
   slows short clips to fit, crops with the focal point, and adds title and outro text.
 - `scoreFor`, `chooseWindow`, `averageSpeed` (used by tests and the storyboard).
 
+## render/ (phase 5)
+- `compositor.ts`: `new Compositor(canvas, width, height)`, `render(timeline, ms, media)`,
+  `readPixels()`, `destroy()`; `TRANSITION_IDS`.
+- `timeline-math.ts`: `valueAt`, `poseAt`, `speedIntegral`, `sourceTimeMs`, `activeAt`, `cropWindow`, `EASE`.
+- `media-source.ts`: `BlobMediaSource(assets, maxEdge)`: `frame(assetId, sourceMs, key)`.
+- `looks.ts`: `LOOKS`. `text.ts`: `drawText(ctx, clip, local, W, H, bars)`.
+
+## audio/ (phase 6)
+- `beats.ts`: `detectBeats(samples, sampleRate)` → `{ bpm, beatsMs, confidence }`; `onsetEnvelope`,
+  `estimateTempo`, `trackBeats`, `beatGrid(bpm, durationMs)`.
+- `generate.ts`: `generateMusic(style, bpm, durationMs, seed)` → AudioBuffer; `STYLES`, `styleFor(categories)`.
+- `mix.ts`: `mixSoundtrack(timeline, sources)` → AudioBuffer; `SoundtrackPlayer` (preview sync).
+
+## export/exportTimeline.ts (phase 8)
+- `exportTimeline(timeline, assets, { quality, fps, codec, audio, onProgress, signal }, name)` →
+  `{ file, width, height, fps, codec, frames, seconds, elapsed, audio, notes }`; `exportSize`.
+
+## edit/ops.ts (phase 7)
+- `moveClip`, `trimClip`, `splitClip`, `deleteClip`, `setTransition`, `setMotion`, `toggleEffect`,
+  `setLook`, `setSpeed`, `setText`, `replaceMedia`, `reflow`: each returns a new timeline.
+- `History`: `push`, `undo`, `redo`, `canUndo`, `canRedo`.
+
+## templates/families.ts (phase 10)
+- `buildFamilies(handmade)`: the 95 generated templates; `CATEGORIES` (20).
+
 ## render/grader.ts
 - `createGrader(canvas, prefer = "auto"): Promise<Grader>` — `grader.render(source, settings)`,
   `grader.name` (`WebGPU`, `WebGPU (copy)` or `WebGL2`), `grader.destroy()`.

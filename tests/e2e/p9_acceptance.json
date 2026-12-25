@@ -1,0 +1,109 @@
+{
+ "url": "http://127.0.0.1:8766/#/",
+ "load": 3000,
+ "steps": [
+  {
+   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"New video\")); if(!b) return 'NO BUTTON New video'; b.click(); return 'clicked New video'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<60000){ const v=(()=>{ try { return location.hash.startsWith('#/project/') && document.querySelector('[data-testid=media-summary]')?.textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "project",
+   "expect": "0 photos"
+  },
+  {
+   "files": {
+    "selector": "#add-media",
+    "paths": [
+     "${MEDIA}/set/photo01.jpg",
+     "${MEDIA}/set/photo02.jpg",
+     "${MEDIA}/set/photo03.jpg",
+     "${MEDIA}/set/photo04.jpg",
+     "${MEDIA}/set/photo05.jpg",
+     "${MEDIA}/set/photo06.jpg",
+     "${MEDIA}/set/photo07.jpg",
+     "${MEDIA}/set/photo08.jpg",
+     "${MEDIA}/set/photo09.jpg",
+     "${MEDIA}/set/photo10.jpg",
+     "${MEDIA}/set/clip1.mp4",
+     "${MEDIA}/set/clip2.mp4",
+     "${MEDIA}/set/clip3.mp4",
+     "${MEDIA}/set/clip4.mp4",
+     "${MEDIA}/set/clip5.mp4"
+    ]
+   }
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<180000){ const v=(()=>{ try { return document.querySelector('[data-testid=media-grid]')?.children.length === 15 && document.querySelector('[data-testid=media-summary]').textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "1. uploaded",
+   "expect": "10 photos · 5 videos"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<1200000){ const v=(()=>{ try { return !document.querySelector('[data-testid=analysis-status]') && 'analysed'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "analysis",
+   "expect": "analysed"
+  },
+  {
+   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Choose a template\")); if(!b) return 'NO BUTTON Choose a template'; b.click(); return 'clicked Choose a template'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<20000){ const v=(()=>{ try { return document.querySelectorAll('[data-testid=template-list] li').length === 5 && 'gallery'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()"
+  },
+  {
+   "eval": "(()=>{ const card=[...document.querySelectorAll('[data-testid=template-list] li')].find(li=>li.textContent.includes('Cinematic Rise')); card.querySelector('button').click(); return 'Cinematic Rise'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<240000){ const v=(()=>{ try { return document.querySelector('[data-testid=player-canvas]')?.__seek && document.querySelectorAll('[data-testid=scene]').length > 0 && document.querySelector('[data-testid=sound-status]')?.textContent.includes('Built-in') && 'ready'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "generated",
+   "expect": "ready"
+  },
+  {
+   "eval": "(async()=>{ const t=document.querySelector('[data-testid=include-all]'); if(!t.checked){ t.click(); await new Promise(r=>setTimeout(r,2500)); } return 'use all media: ' + t.checked; })()",
+   "log": "use all"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<240000){ const v=(()=>{ try { return document.querySelector('[data-testid=sound-status]')?.textContent.includes('Built-in') && 'music ready'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()"
+  },
+  {
+   "eval": "\nwindow.__blocks = (src, w, h) => { const t = document.createElement('canvas'); t.width = w; t.height = h; const g = t.getContext('2d'); g.drawImage(src, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data; const out = new Float64Array(9 * 16 * 3), n = new Float64Array(9 * 16);\n  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const b = Math.min(15, Math.floor(y / h * 16)) * 9 + Math.min(8, Math.floor(x / w * 9)), i = (y * w + x) * 4; out[b*3] += d[i]; out[b*3+1] += d[i+1]; out[b*3+2] += d[i+2]; n[b]++; }\n  for (let b = 0; b < 144; b++) for (let k = 0; k < 3; k++) out[b*3+k] /= n[b]; return out; };\nwindow.__diff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };\nwindow.__mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;\n'ok'"
+  },
+  {
+   "eval": "(async()=>{\n  const p = await (async()=>{ const db=await new Promise((r)=>{const q=indexedDB.open('prostudio'); q.onsuccess=()=>r(q.result);}); const all=await new Promise((r)=>{const q=db.transaction('projects').objectStore('projects').getAll(); q.onsuccess=()=>r(q.result);}); db.close(); return all[0]; })(), tl = p.timeline, main = tl.tracks[0].clips, out = []; const ok = (c, m) => out.push((c ? 'OK ' : 'BAD ') + m);\n  ok(tl.template.id === 'cinematic-rise', '2-3. cinematic template generated the edit automatically');\n  const used = new Set(main.map(c => c.assetId)); ok(used.size === 15, '1. all 15 uploads used (10 photos + 5 videos): ' + used.size);\n  ok(main.length >= 10, '4. real scene cuts: ' + main.length + ' clips');\n  const types = [...new Set(tl.transitions.map(x => x.type))]; ok(types.length >= 3, '5. multiple transitions: ' + tl.transitions.length + ' of ' + types.length + ' kinds (' + types.join(', ') + ')');\n  ok(main.every(c => Object.keys(c.keyframes).length) && main.some(c => typeof c.source.speed !== 'number'), '6. motion on every clip + a slow-motion speed ramp');\n  const beats = tl.music.beatsMs, cuts = main.slice(1).map(c => c.startMs + ((tl.transitions.find(x => x.toClipId === c.id) || {durationMs: 0}).durationMs) / 2);\n  ok(tl.music && cuts.every(c => beats.some(b => Math.abs(b - c) <= 2)), '7. music sync: all ' + cuts.length + ' cuts on music beats (' + tl.assets[tl.music.assetId].name + ')');\n  return (out.every(s => s.startsWith('OK')) ? 'ALL OK | ' : 'SOME BAD | ') + out.join(' | ');\n})()",
+   "log": "acceptance 1-7",
+   "expect": "^ALL OK"
+  },
+  {
+   "eval": "(async()=>{\n  const c = document.querySelector('[data-testid=player-canvas]'), dur = +document.querySelector('[data-testid=scrubber]').max, means = [];\n  for (const f of [0.05, 0.3, 0.55, 0.8, 0.97]) { await c.__seek(dur * f); means.push(__mean(__blocks(c, c.width, c.height))); }\n  const moving = new Set(means.map(m => Math.round(m))).size;\n  return (means.every(m => m > 10) && moving >= 4 ? 'OK ' : 'BAD ') + '8. full preview renders: brightness at 5 points ' + means.map(m => m.toFixed(0)).join(', ');\n})()",
+   "log": "acceptance 8",
+   "expect": "^OK"
+  },
+  {
+   "eval": "(async()=>{\n  const before = await (async()=>{ const db=await new Promise((r)=>{const q=indexedDB.open('prostudio'); q.onsuccess=()=>r(q.result);}); const all=await new Promise((r)=>{const q=db.transaction('projects').objectStore('projects').getAll(); q.onsuccess=()=>r(q.result);}); db.close(); return all[0]; })(); const scenes = [...document.querySelectorAll('[data-testid=scene]')]; const hero = scenes.find(s => s.textContent.includes('Hero moment'));\n  const plan0 = before.timeline.tracks[0].clips.find(c => c.sceneId === 'hero');\n  hero.click(); await new Promise(r => setTimeout(r, 300));\n  const pick = [...document.querySelectorAll('[data-testid=replace-option]')].find(o => !o.className.includes('border-accent')); pick.click();\n  await new Promise(r => setTimeout(r, 2500));\n  const after = await (async()=>{ const db=await new Promise((r)=>{const q=indexedDB.open('prostudio'); q.onsuccess=()=>r(q.result);}); const all=await new Promise((r)=>{const q=db.transaction('projects').objectStore('projects').getAll(); q.onsuccess=()=>r(q.result);}); db.close(); return all[0]; })(); const c1 = after.timeline.tracks[0].clips.find(c => c.sceneId === 'hero');\n  const same = c1.startMs === plan0.startMs && c1.durationMs === plan0.durationMs && JSON.stringify(c1.keyframes) === JSON.stringify(plan0.keyframes) && JSON.stringify(c1.source.speed) === JSON.stringify(plan0.source.speed);\n  return (c1.assetId !== plan0.assetId && same ? 'OK ' : 'BAD ') + '9-10. replaced the hero clip (' + after.timeline.assets[c1.assetId].name + ') keeping its timing, camera move and speed ramp';\n})()",
+   "log": "acceptance 9-10",
+   "expect": "^OK"
+  },
+  {
+   "wait": 2000,
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<240000){ const v=(()=>{ try { return document.querySelector('[data-testid=sound-status]')?.textContent.includes('Built-in') && 'music ready'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()"
+  },
+  {
+   "eval": "(()=>{ document.querySelector('[data-testid=opt-720p]').click(); document.querySelector('[data-testid=opt-24]').click(); document.querySelector('[data-testid=export-button]').click(); return 'exporting'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<2400000){ const v=(()=>{ try { return document.querySelector('[data-testid=export-result]') && document.querySelector('[data-testid=export-stats]').textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "log": "export",
+   "expect": "720×1280 · 24 fps"
+  },
+  {
+   "eval": "(async()=>{\n  const out = []; const ok = (c, m) => out.push((c ? 'OK ' : 'BAD ') + m);\n  const p = await (async()=>{ const db=await new Promise((r)=>{const q=indexedDB.open('prostudio'); q.onsuccess=()=>r(q.result);}); const all=await new Promise((r)=>{const q=db.transaction('projects').objectStore('projects').getAll(); q.onsuccess=()=>r(q.result);}); db.close(); return all[0]; })(), tl = p.timeline, dur = tl.tracks[0].clips.reduce((a, c) => Math.max(a, c.startMs + c.durationMs), 0);\n  const v = document.querySelector('[data-testid=export-video]'); if (v.readyState < 1) await new Promise(r => v.onloadedmetadata = r);\n  ok(Math.abs(v.duration * 1000 - dur) < 250 && v.videoWidth === 720, '11. exported MP4: ' + v.videoWidth + 'x' + v.videoHeight + ', ' + v.duration.toFixed(2) + ' s (edit ' + (dur / 1000).toFixed(2) + ' s)');\n  const c = document.querySelector('[data-testid=player-canvas]'); const diffs = [];\n  for (const f of [0.1, 0.3, 0.5, 0.7, 0.9]) {\n    const n = Math.round(dur * f / 1000 * 24), ms = n * 1000 / 24;\n    await c.__seek(ms); const a = __blocks(c, c.width, c.height);\n    v.currentTime = (ms + 1000 / 48) / 1000; await new Promise(r => v.onseeked = r); const b = __blocks(v, v.videoWidth, v.videoHeight);\n    diffs.push(__diff(a, b));\n  }\n  ok(Math.max(...diffs) < 12, '12. export matches preview (block average, 5 points): ' + diffs.map(d => d.toFixed(1)).join(', ') + ' / 255');\n  return (out.every(s => s.startsWith('OK')) ? 'ALL OK | ' : 'SOME BAD | ') + out.join(' | ');\n})()",
+   "log": "acceptance 11-12",
+   "expect": "^ALL OK"
+  },
+  {
+   "eval": "document.querySelector('[data-testid=export-result]').scrollIntoView({block:'center'}); 'ok'"
+  },
+  {
+   "wait": 800,
+   "shot": "p9_acceptance_export"
+  }
+ ]
+}

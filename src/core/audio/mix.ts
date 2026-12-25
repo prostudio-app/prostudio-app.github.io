@@ -7,8 +7,8 @@ import type { Timeline } from "../schema/timeline";
 import { timelineDurationMs } from "../schema/timeline";
 
 export interface SoundSources {
-  /** the decoded music for the timeline's music asset */
-  music(assetId: string): Promise<AudioBuffer | null>;
+  /** the decoded music for the timeline's music asset; `durationMs` = how much the edit needs */
+  music(assetId: string, durationMs: number): Promise<AudioBuffer | null>;
   /** the decoded sound of a video asset, or null if it has none */
   clipSound(assetId: string): Promise<AudioBuffer | null>;
 }
@@ -19,7 +19,7 @@ export async function mixSoundtrack(tl: Timeline, src: SoundSources, sampleRate 
   const ctx = new OfflineAudioContext(2, Math.ceil(durS * sampleRate), sampleRate);
   let used = false;
   if (tl.music) {
-    const buf = await src.music(tl.music.assetId);
+    const buf = await src.music(tl.music.assetId, timelineDurationMs(tl) + 500);
     if (buf) {
       const s = ctx.createBufferSource(), g = ctx.createGain();
       s.buffer = buf;

@@ -6,11 +6,19 @@ the beat, transitions, motion and grading. No server, no upload, no account, no 
 
 Live: https://prostudio-app.github.io/
 
-## Status
+## What it does
 
-Phase 1 of 12: app shell, media import with probing, projects saved on the device, the
-versioned timeline schema, docs and tests. Templates, the compositor and export of edits come
-in the next phases — see [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md).
+1. Add photos and clips: each is analysed on the phone (quality, motion, scene cuts, faces,
+   subjects, best moments).
+2. Pick one of 100 templates (20 categories). The engine builds the edit: media matched to
+   scenes, cuts on the beat, transitions, camera moves, slow motion, grade, titles, music.
+3. Watch it, regenerate, replace a scene's media, change music (built-in or your own song).
+4. Fine-tune in the advanced editor: multitrack timeline, drag, trim, split, transitions,
+   effects, looks, speed, text, undo/redo.
+5. Export MP4 (720p–4K, 24/30/60 fps, H.264/HEVC) and share. Works offline once loaded.
+
+Status per phase: [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md). Android/iOS:
+[docs/MOBILE.md](docs/MOBILE.md).
 
 ## Develop
 
@@ -31,6 +39,7 @@ npm run test:e2e       # builds, serves, runs the headless-Chrome plans in tests
 - [API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md) — engine modules
 - [DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md) — phases and status
 - [LICENSING.md](docs/LICENSING.md) — every dependency's licence
+- [MOBILE.md](docs/MOBILE.md) — Android and iOS builds
 
 ## Workflow
 

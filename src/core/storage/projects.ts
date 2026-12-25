@@ -29,6 +29,8 @@ export interface EditSettings {
   outro: string;
   /** soundtrack: built-in generated style, the user's own song (with its detected beats), or none */
   music?: MusicChoice;
+  /** true once the user changed the timeline in the advanced editor: no automatic regeneration */
+  manual?: boolean;
 }
 
 export type MusicChoice =

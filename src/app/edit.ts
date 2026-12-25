@@ -55,14 +55,17 @@ async function decodeBlob(blob: Blob): Promise<AudioBuffer | null> {
   try { return await decoderCtx.decodeAudioData(await blob.arrayBuffer()); } catch { return null; }
 }
 export const soundSources: SoundSources = {
-  music(assetId) {
-    if (!decoded.has(assetId)) {
-      const m = /^gen-(\w+)-(\d+(?:\.\d+)?)-(\d+)$/.exec(assetId);
-      decoded.set(assetId, m
-        ? generateMusic(m[1] as MusicStyle, +m[2], 240_000, +m[3]) // 4 minutes, cut to length by the mixer
+  music(assetId, durationMs) {
+    const m = /^gen-(\w+)-(\d+(?:\.\d+)?)-(\d+)$/.exec(assetId);
+    // generated music is composed only as long as the edit needs (rounded up to 5 s for reuse)
+    const len = Math.ceil((durationMs + 1000) / 5000) * 5000;
+    const key = m ? `${assetId}@${len}` : assetId;
+    if (!decoded.has(key)) {
+      decoded.set(key, m
+        ? generateMusic(m[1] as MusicStyle, +m[2], len, +m[3])
         : store.getFile(assetId).then((b) => (b ? decodeBlob(b) : null)));
     }
-    return decoded.get(assetId)!;
+    return decoded.get(key)!;
   },
   clipSound(assetId) {
     const key = "clip:" + assetId;

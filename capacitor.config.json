@@ -1,0 +1,8 @@
+{
+  "appId": "app.prostudio.studio",
+  "appName": "Pro Studio",
+  "webDir": "dist",
+  "backgroundColor": "#0b0b12",
+  "android": { "allowMixedContent": false },
+  "ios": { "contentInset": "always" }
+}
