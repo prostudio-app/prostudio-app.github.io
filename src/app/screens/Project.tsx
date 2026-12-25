@@ -28,7 +28,8 @@ export function ProjectScreen({ id }: { id: string }) {
     if (!p) { setMissing(true); return; }
     setProject(p);
     const media = await store.listMedia(id);
-    setTiles(await Promise.all(media.map(async (item) => ({ item, thumb: await store.getThumbnail(item.id) }))));
+    // songs live with the edit's music, not among the photos and videos
+    setTiles(await Promise.all(media.filter((m) => m.kind !== "audio").map(async (item) => ({ item, thumb: await store.getThumbnail(item.id) }))));
   }, [id]);
 
   useEffect(() => { reload().catch((e) => setProblems([(e as Error).message])); }, [reload]);

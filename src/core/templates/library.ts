@@ -4,8 +4,10 @@
  * templates/motion.ts.
  */
 import type { TemplateDef } from "./schema";
+import { buildFamilies } from "./families";
 
-export const TEMPLATES: TemplateDef[] = [
+/** The 5 hand-made demo templates (shown first as "Featured"). */
+export const DEMO_TEMPLATES: TemplateDef[] = [
   {
     id: "cinematic-rise", version: 1, name: "Cinematic Rise", accent: "#f2a65a",
     description: "Slow push-ins, whip pans and a slow-motion hero moment, in a teal-and-orange film look with cinema bars.",
@@ -98,5 +100,8 @@ export const TEMPLATES: TemplateDef[] = [
     ],
   },
 ];
+
+/** All 100 templates: the 5 demos plus 95 generated from the 20 category characters. */
+export const TEMPLATES: TemplateDef[] = [...DEMO_TEMPLATES, ...buildFamilies(DEMO_TEMPLATES)];
 
 export const templateById = (id: string): TemplateDef | undefined => TEMPLATES.find((t) => t.id === id);

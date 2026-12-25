@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { MediaItem, Project } from "../../core/storage/projects";
-import { TEMPLATES } from "../../core/templates/library";
+import { DEMO_TEMPLATES, TEMPLATES } from "../../core/templates/library";
+import { CATEGORIES } from "../../core/templates/families";
+import type { TemplateDef } from "../../core/templates/schema";
 import { store } from "../store";
 import { href, navigate } from "../router";
 import { Button, TopBar } from "../components/ui";
@@ -13,6 +15,8 @@ export function TemplatesScreen({ id }: { id: string }) {
   const [thumbs, setThumbs] = useState<string[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<string>("featured");
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     let urls: string[] = [];
@@ -46,6 +50,26 @@ export function TemplatesScreen({ id }: { id: string }) {
     }
   };
 
+  // what the media is mostly about → which categories to recommend
+  const recommended = useMemo(() => {
+    const count = (c: string) => media.filter((m) => m.analysis?.category === c).length;
+    const faces = media.filter((m) => (m.analysis?.faces.count ?? 0) > 0).length;
+    const picks: string[] = [];
+    if (faces >= Math.max(1, media.length * 0.3)) picks.push("family", "wedding", "lifestyle");
+    if (count("food")) picks.push("food");
+    if (count("animals")) picks.push("family");
+    if (count("vehicles")) picks.push("adventure", "travel");
+    if (count("scenery") >= media.length * 0.4) picks.push("travel", "cinematic", "documentary");
+    if (media.some((m) => (m.analysis?.motion ?? 0) > 0.06)) picks.push("sports", "social media");
+    if (!picks.length) picks.push("cinematic", "social media");
+    return [...new Set(picks)];
+  }, [media]);
+  const shown: TemplateDef[] = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    let list = filter === "featured" ? DEMO_TEMPLATES : filter === "for-you" ? TEMPLATES.filter((t) => recommended.includes(t.categories[0])) : filter === "all" ? TEMPLATES : TEMPLATES.filter((t) => t.categories[0] === filter);
+    if (q) list = TEMPLATES.filter((t) => (t.name + " " + t.description + " " + t.categories.join(" ")).toLowerCase().includes(q));
+    return list;
+  }, [filter, query, recommended]);
   const usable = usableMedia(media).length;
   const pending = media.filter((m) => m.kind !== "audio" && !m.analysis).length;
   const ratio = project ? project.timeline.output.width / project.timeline.output.height : 9 / 16;
@@ -57,10 +81,19 @@ export function TemplatesScreen({ id }: { id: string }) {
         <p className="mb-1 text-sm text-muted">The previews use your own photos. Pick one and the editor builds the edit from your {usable} {usable === 1 ? "item" : "items"}.</p>
         {pending > 0 && <p className="mb-2 text-xs text-accent2">{pending} still being analysed: the edit works now, and improves once analysis finishes.</p>}
         {error && <p className="mb-3 rounded-2xl border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
-        <ul className="mt-3 grid grid-cols-2 gap-3" data-testid="template-list">
-          {TEMPLATES.map((t) => (
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search 100 templates…" data-testid="template-search"
+          className="mt-3 w-full rounded-2xl border border-line bg-panel px-4 py-2.5 text-sm outline-none focus:border-accent" />
+        <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1" data-testid="category-chips">
+          {[["featured", "Featured"], ["for-you", "For your media"], ["all", "All 100"], ...CATEGORIES.map((c) => [c, c[0].toUpperCase() + c.slice(1)])].map(([k, label]) => (
+            <button key={k} onClick={() => { setFilter(k); setQuery(""); }}
+              className={`shrink-0 rounded-full border px-3 py-1.5 text-sm font-semibold ${filter === k && !query ? "grad border-transparent text-white" : "border-line bg-panel2"}`}>{label}</button>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-muted" data-testid="template-count">{shown.length} {shown.length === 1 ? "template" : "templates"}</p>
+        <ul className="mt-2 grid grid-cols-2 gap-3" data-testid="template-list">
+          {shown.map((t) => (
             <li key={t.id} className="overflow-hidden rounded-2xl border border-line bg-panel">
-              <TemplatePreview template={t} thumbs={thumbs} ratio={ratio} className="w-full" />
+              <LazyPreview template={t} thumbs={thumbs} ratio={ratio} />
               <div className="p-3">
                 <div className="flex items-center gap-2">
                   <span className="h-2.5 w-2.5 rounded-full" style={{ background: t.accent }} />
@@ -76,6 +109,25 @@ export function TemplatesScreen({ id }: { id: string }) {
           ))}
         </ul>
       </main>
+    </div>
+  );
+}
+
+/** Animates a template preview only while its card is on screen (100 cards would drain the phone). */
+function LazyPreview({ template, thumbs, ratio }: { template: TemplateDef; thumbs: string[]; ratio: number }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { rootMargin: "120px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  return (
+    <div ref={box} style={{ aspectRatio: ratio }} className="w-full bg-black">
+      {visible ? <TemplatePreview template={template} thumbs={thumbs} ratio={ratio} className="w-full" />
+        : <div className="h-full w-full" style={{ background: `linear-gradient(135deg, ${template.accent}55, #111)` }} />}
     </div>
   );
 }

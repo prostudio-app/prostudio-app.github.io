@@ -35,4 +35,6 @@ done
 "$FF" -nostdin -loglevel error -y -f lavfi -i "life=size=720x1280:rate=30:mold=20:ratio=0.2" -t 6 -c:v libx264 -pix_fmt yuv420p -preset veryfast "$OUT/set/clip3.mp4"
 "$FF" -nostdin -loglevel error -y -f lavfi -i "gradients=size=720x1280:rate=30:speed=0.05" -t 10 -c:v libx264 -pix_fmt yuv420p -preset veryfast "$OUT/set/clip4.mp4"
 "$FF" -nostdin -loglevel error -y -f lavfi -i "testsrc=size=1280x720:rate=30:duration=12" -c:v libx264 -pix_fmt yuv420p -preset veryfast "$OUT/set/clip5.mp4"
+# a 40-second song at exactly 100 bpm (a drum hit every 0.6 s, first beat at 0.3 s) for beat detection
+"$FF" -nostdin -loglevel error -y -f lavfi -i "aevalsrc='if(gte(t,0.3),0.9*sin(2*PI*70*t)*exp(-35*mod(t-0.3,0.6)),0)+0.15*sin(2*PI*220*t)':s=44100:d=40" -c:a pcm_s16le "$OUT/song100.wav"
 echo "test media in $OUT"

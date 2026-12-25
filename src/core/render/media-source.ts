@@ -48,7 +48,9 @@ class VideoReader {
     const farAhead = this.cur && sec > this.cur.timestamp + 1.5;
     if (!this.iter || behind || farAhead) {
       await this.iter?.return();
-      this.iter = sink.canvases(Math.max(0, sec));
+      // start a little early and step forward: the iterator may begin at the first frame *after* its
+      // start time, which after a jump would show a frame later than the exporter (which reads in order)
+      this.iter = sink.canvases(Math.max(0, sec - 0.25));
       this.cur = (await this.iter.next()).value ?? null;
       this.next = (await this.iter.next()).value ?? null;
     }

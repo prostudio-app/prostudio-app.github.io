@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { adaptTemplate, averageSpeed, chooseWindow, type AdaptMedia } from "./adapt";
-import { TEMPLATES, templateById } from "../templates/library";
+import { DEMO_TEMPLATES, TEMPLATES, templateById } from "../templates/library";
+import { CATEGORIES } from "../templates/families";
 import { validateTemplate } from "../templates/schema";
 import { ASPECTS, validateTimeline, type OutputSpec } from "../schema/timeline";
 import type { MediaAnalysis } from "../analysis/analyze";
@@ -36,17 +37,33 @@ function coverageGaps(r: ReturnType<typeof adaptTemplate>): number[] {
 }
 
 describe("template library", () => {
-  it("has 5 valid, genuinely different templates", () => {
-    expect(TEMPLATES.length).toBe(5);
-    for (const t of TEMPLATES) expect(validateTemplate(t)).toEqual([]);
-    expect(new Set(TEMPLATES.map((t) => t.bpm)).size).toBe(5);
-    expect(new Set(TEMPLATES.map((t) => String(t.grade.params.look) + t.scenes.map((s) => s.transitionIn?.type).join())).size).toBe(5);
+  it("has 5 genuinely different demo templates", () => {
+    expect(DEMO_TEMPLATES.length).toBe(5);
+    expect(new Set(DEMO_TEMPLATES.map((t) => t.bpm)).size).toBe(5);
+    expect(new Set(DEMO_TEMPLATES.map((t) => String(t.grade.params.look) + t.scenes.map((s) => s.transitionIn?.type).join())).size).toBe(5);
+  });
+
+  it("has 100 valid templates, 5 in each of the 20 categories, no two alike", () => {
+    expect(TEMPLATES.length).toBe(100);
+    for (const t of TEMPLATES) expect(validateTemplate(t), t.id).toEqual([]);
+    expect(new Set(TEMPLATES.map((t) => t.id)).size).toBe(100);
+    expect(new Set(TEMPLATES.map((t) => t.name)).size).toBe(100);
+    expect(CATEGORIES.length).toBe(20);
+    for (const c of CATEGORIES) expect(TEMPLATES.filter((t) => t.categories[0] === c).length, c).toBe(5);
+    // the edit "signature": structure (roles and beats), transitions, motions, look and tempo
+    const sig = (t: (typeof TEMPLATES)[number]) => [t.bpm, t.grade.params.look, ...t.scenes.map((s) => `${s.role}:${s.beats}:${s.transitionIn?.type ?? "-"}:${s.motion}`)].join("|");
+    expect(new Set(TEMPLATES.map(sig)).size).toBe(100);
+    // siblings in a category never share a structure
+    for (const c of CATEGORIES) {
+      const shapes = TEMPLATES.filter((t) => t.categories[0] === c).map((t) => t.scenes.map((s) => s.role).join(","));
+      expect(new Set(shapes).size, c).toBe(5);
+    }
   });
 });
 
 describe("adaptation engine", () => {
   for (const t of TEMPLATES) {
-    it(`${t.name}: 10 photos + 5 videos → valid timeline, no gaps, real cuts and transitions`, () => {
+    it(`${t.name} (${t.categories[0]}): 10 photos + 5 videos → valid timeline, no gaps, real cuts and transitions`, () => {
       const r = adaptTemplate(t, tenAndFive(), { output: out, title: "Summer", outro: "2026" });
       expect(validateTimeline(r.timeline)).toEqual([]);
       expect(coverageGaps(r)).toEqual([]);

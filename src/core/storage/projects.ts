@@ -27,7 +27,15 @@ export interface EditSettings {
   includeAll: boolean;
   title: string;
   outro: string;
+  /** soundtrack: built-in generated style, the user's own song (with its detected beats), or none */
+  music?: MusicChoice;
 }
+
+export type MusicChoice =
+  | { kind: "auto" }
+  | { kind: "generated"; style: "cinematic" | "energetic" | "soft" | "travel" | "corporate" }
+  | { kind: "upload"; mediaId: string; bpm: number; beatsMs: number[] }
+  | { kind: "none" };
 
 export interface Project {
   id: string;
