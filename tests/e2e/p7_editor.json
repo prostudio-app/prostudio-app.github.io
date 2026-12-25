@@ -40,7 +40,7 @@
    "expect": "gallery"
   },
   {
-   "eval": "(()=>{ const card=[...document.querySelectorAll('[data-testid=template-list] li')].find(li=>li.textContent.includes(\"Showcase\")); card.querySelector('button').click(); return 'picked Showcase'; })()"
+   "eval": "(async()=>{ const auto=[...document.querySelectorAll('[data-testid=duration] button')].find(b=>b.textContent.trim()==='Auto'); auto && auto.click(); const inp=document.querySelector('[data-testid=template-search]'); const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set; set.call(inp,'Showcase'); inp.dispatchEvent(new Event('input',{bubbles:true})); await new Promise(r=>setTimeout(r,500)); const li=document.querySelector('[data-template=showcase]'); if(!li) return 'NO showcase card'; [...li.querySelectorAll('button')].find(b=>b.textContent.includes('Use this')).click(); return 'picked Showcase'; })()"
   },
   {
    "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<60000){ const v=(()=>{ try { return document.querySelector('[data-testid=player-canvas]')?.__seek && document.querySelectorAll('[data-testid=scene]').length > 0 && 'edit ready'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
