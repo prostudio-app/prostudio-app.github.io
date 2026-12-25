@@ -14,8 +14,32 @@ let loading: Promise<Detectors> | null = null;
 
 const base = () => new URL(import.meta.env.BASE_URL, location.href).href.replace(/\/$/, "");
 
+/**
+ * The engine binary (~14 MB) is downloaded completely first (with one retry) and handed to
+ * MediaPipe from memory: compiling it straight from a network stream fails if the connection
+ * hiccups mid-download (seen in long test runs; common on phones), which forces a second download.
+ */
+let binaryUrl: Promise<string> | null = null;
+function engineBinary(path: string): Promise<string> {
+  if (!binaryUrl) {
+    binaryUrl = (async () => {
+      let lastError: unknown;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const r = await fetch(path);
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: "application/wasm" }));
+        } catch (e) { lastError = e; }
+      }
+      throw new Error("couldn't download the vision engine: " + (lastError as Error).message);
+    })().catch((e) => { binaryUrl = null; throw e; });
+  }
+  return binaryUrl;
+}
+
 async function load(delegate: "GPU" | "CPU"): Promise<Detectors> {
-  const files = await FilesetResolver.forVisionTasks(`${base()}/mediapipe`);
+  const resolved = await FilesetResolver.forVisionTasks(`${base()}/mediapipe`);
+  const files = { ...resolved, wasmBinaryPath: await engineBinary(resolved.wasmBinaryPath) };
   const face = await FaceDetector.createFromOptions(files, {
     baseOptions: { modelAssetPath: `${base()}/models/face_short.tflite`, delegate },
     runningMode: "IMAGE", minDetectionConfidence: 0.6,

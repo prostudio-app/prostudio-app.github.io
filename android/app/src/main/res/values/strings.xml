@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Pro Studio</string>
+    <string name="title_activity_main">Pro Studio</string>
+    <string name="package_name">app.prostudio.studio</string>
+    <string name="custom_url_scheme">app.prostudio.studio</string>
+</resources>

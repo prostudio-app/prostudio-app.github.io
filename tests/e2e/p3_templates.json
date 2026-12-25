@@ -1,0 +1,117 @@
+{
+ "url": "http://127.0.0.1:8766/#/",
+ "load": 3000,
+ "steps": [
+  {
+   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"New video\")); if(!b) return 'NO BUTTON New video'; b.click(); return 'clicked New video'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<60000){ const v=(()=>{ try { return location.hash.startsWith('#/project/') && document.querySelector('[data-testid=media-summary]')?.textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,400)); } return 'TIMEOUT'; })()",
+   "log": "project",
+   "expect": "0 photos"
+  },
+  {
+   "files": {
+    "selector": "#add-media",
+    "paths": [
+     "${MEDIA}/set/photo01.jpg",
+     "${MEDIA}/set/photo02.jpg",
+     "${MEDIA}/set/photo03.jpg",
+     "${MEDIA}/set/photo04.jpg",
+     "${MEDIA}/set/photo05.jpg",
+     "${MEDIA}/set/photo06.jpg",
+     "${MEDIA}/set/photo07.jpg",
+     "${MEDIA}/set/photo08.jpg",
+     "${MEDIA}/set/photo09.jpg",
+     "${MEDIA}/set/photo10.jpg",
+     "${MEDIA}/set/clip1.mp4",
+     "${MEDIA}/set/clip2.mp4",
+     "${MEDIA}/set/clip3.mp4",
+     "${MEDIA}/set/clip4.mp4",
+     "${MEDIA}/set/clip5.mp4"
+    ]
+   }
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<180000){ const v=(()=>{ try { return document.querySelector('[data-testid=media-grid]')?.children.length === 15 && document.querySelector('[data-testid=media-summary]').textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,400)); } return 'TIMEOUT'; })()",
+   "log": "imported",
+   "expect": "10 photos · 5 videos"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<900000){ const v=(()=>{ try { return !document.querySelector('[data-testid=analysis-status]') && document.querySelectorAll('[data-testid=media-grid] li').length===15 && 'analysed'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,400)); } return 'TIMEOUT'; })()",
+   "log": "analysis",
+   "expect": "analysed"
+  },
+  {
+   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Choose a template\")); if(!b) return 'NO BUTTON Choose a template'; b.click(); return 'clicked Choose a template'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<20000){ const v=(()=>{ try { return document.querySelectorAll('[data-testid=template-list] li').length === 5 && document.querySelectorAll('[data-testid=template-preview] img').length >= 2 && 'five featured templates, previews with photos'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,400)); } return 'TIMEOUT'; })()",
+   "log": "gallery",
+   "expect": "five featured templates"
+  },
+  {
+   "eval": "(async()=>{ const img=()=>document.querySelector('[data-testid=template-preview] img:last-of-type'); const a=img().getAttribute('style'); await new Promise(r=>setTimeout(r,700)); const b=img().getAttribute('style'); return a!==b ? 'preview is animating' : 'STATIC PREVIEW'; })()",
+   "log": "preview motion",
+   "expect": "preview is animating"
+  },
+  {
+   "wait": 600,
+   "shot": "p3_gallery"
+  },
+  {
+   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Use this\")); if(!b) return 'NO BUTTON Use this'; b.click(); return 'clicked Use this'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<30000){ const v=(()=>{ try { return location.hash.endsWith('/edit') && document.querySelectorAll('[data-testid=scene]').length >= 6 && document.querySelector('[data-testid=scene-count]').textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,400)); } return 'TIMEOUT'; })()",
+   "log": "storyboard",
+   "expect": "\\d+ scenes · \\d+ transitions"
+  },
+  {
+   "eval": "(async()=>{\n  const p = await (async()=>{ const db=await new Promise((ok,bad)=>{const r=indexedDB.open('prostudio'); r.onsuccess=()=>ok(r.result); r.onerror=()=>bad(r.error);}); const all=await new Promise((ok)=>{const q=db.transaction('projects').objectStore('projects').getAll(); q.onsuccess=()=>ok(q.result);}); db.close(); return all[0]; })();\n  const tl = p.timeline, main = tl.tracks[0].clips, out = [];\n  const ok = (c, m) => out.push((c ? 'OK ' : 'BAD ') + m);\n  ok(tl.template && tl.template.id === 'cinematic-rise', 'timeline made by ' + (tl.template && tl.template.id));\n  ok(main.length >= 6, main.length + ' clips on the main track');\n  ok(tl.transitions.length >= 3, tl.transitions.length + ' transitions: ' + [...new Set(tl.transitions.map(x=>x.type))].join(','));\n  const sorted = [...main].sort((a,b)=>a.startMs-b.startMs); let reach = 0, gap = false;\n  for (const c of sorted) { if (c.startMs > reach) gap = true; reach = Math.max(reach, c.startMs + c.durationMs); }\n  ok(!gap && sorted[0].startMs === 0, 'no gaps from 0 to ' + reach + ' ms');\n  const vids = main.filter(c => tl.assets[c.assetId].kind === 'video');\n  ok(vids.length >= 1 && vids.every(c => c.source.inMs >= 0 && c.source.inMs <= tl.assets[c.assetId].durationMs), vids.length + ' video clips with in-points inside their source');\n  ok(main.every(c => Object.keys(c.keyframes).length > 0), 'every clip has camera motion keyframes');\n  ok(main.every(c => c.effects.some(e => e.type === 'grade')), 'every clip carries the template grade');\n  ok(tl.tracks.some(t => t.kind === 'text' && t.clips.length >= 1), 'title text on its own track');\n  return (out.every(x=>x.startsWith('OK')) ? 'ALL OK | ' : 'SOME BAD | ') + out.join(' | ');\n})()",
+   "log": "saved timeline",
+   "expect": "^ALL OK"
+  },
+  {
+   "eval": "document.querySelector('[data-testid=edit-duration]').textContent",
+   "log": "edit length"
+  },
+  {
+   "wait": 300,
+   "shot": "p3_storyboard"
+  },
+  {
+   "eval": "(async()=>{ window.__before = [...document.querySelectorAll('[data-testid=scene]')].map(s=>s.innerText.replace(/\\n/g,' ~ ')).map(t=>t.split(' ~ ').pop()).join('|'); (()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Regenerate\")); if(!b) return 'NO BUTTON Regenerate'; b.click(); return 'clicked Regenerate'; })(); await new Promise(r=>setTimeout(r,1500)); const after = [...document.querySelectorAll('[data-testid=scene]')].map(s=>s.innerText.replace(/\\n/g,' ~ ')).map(t=>t.split(' ~ ').pop()).join('|'); return after !== window.__before ? 'regenerated: different media order' : 'SAME ORDER'; })()",
+   "log": "regenerate",
+   "expect": "regenerated"
+  },
+  {
+   "eval": "(async()=>{ const scenes=[...document.querySelectorAll('[data-testid=scene]')]; const hero=scenes.find(s=>s.textContent.includes('Hero moment')); const before=hero.innerText.split('\\n'); hero.click(); await new Promise(r=>setTimeout(r,300)); const opts=[...document.querySelectorAll('[data-testid=replace-option]')]; const pick=opts.find(o=>!o.className.includes('border-accent')); pick.click(); await new Promise(r=>setTimeout(r,1500)); const h2=[...document.querySelectorAll('[data-testid=scene]')].find(s=>s.textContent.includes('Hero moment')); const after=h2.innerText.split('\\n'); const timing=(l)=>l.find(x=>/s–/.test(x)).split(' · ').slice(0,2).join(' · '); return (h2.textContent.includes('your pick') ? 'pinned' : 'NOT PINNED') + ' | before ' + timing(before) + ' | after ' + timing(after) + ' | same timing+motion: ' + (timing(before)===timing(after)) + ' | media changed: ' + (before[before.length-1]!==after[after.length-1]); })()",
+   "log": "replace hero media",
+   "expect": "pinned .*same timing\\+motion: true \\| media changed: true"
+  },
+  {
+   "wait": 300,
+   "shot": "p3_replaced"
+  },
+  {
+   "eval": "(async()=>{ const n0=document.querySelectorAll('[data-testid=scene]').length; document.querySelector('[data-testid=include-all]').click(); await new Promise(r=>setTimeout(r,1500)); const names=new Set([...document.querySelectorAll('[data-testid=scene]')].map(s=>s.innerText.replace(/\\n/g,' ~ ')).map(t=>t.split(' ~ ').pop().split(' · ')[0])); return 'scenes ' + n0 + ' -> ' + document.querySelectorAll('[data-testid=scene]').length + ', distinct media ' + names.size; })()",
+   "log": "use all media",
+   "expect": "distinct media 15"
+  },
+  {
+   "eval": "location.reload(); 'reloading'"
+  },
+  {
+   "wait": 4000,
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<20000){ const v=(()=>{ try { return document.querySelectorAll('[data-testid=scene]').length > 0 && document.querySelector('[data-testid=include-all]').checked && document.querySelector('[data-testid=scene-count]').textContent + ' | pinned kept: ' + [...document.querySelectorAll('[data-testid=scene]')].some(s=>s.textContent.includes('your pick')); } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,400)); } return 'TIMEOUT'; })()",
+   "log": "after reload",
+   "expect": "pinned kept: true"
+  },
+  {
+   "eval": "document.documentElement.scrollWidth + ' page width'",
+   "log": "fits phone",
+   "expect": "^390 "
+  }
+ ]
+}

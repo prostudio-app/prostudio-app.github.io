@@ -16,12 +16,12 @@ export function TopBar({ title, back, right }: { title: ReactNode; back?: string
   );
 }
 
-export function Button({ children, onClick, disabled, kind = "plain", className = "", type = "button" }: {
-  children: ReactNode; onClick?: () => void; disabled?: boolean; kind?: "primary" | "plain" | "danger"; className?: string; type?: "button" | "submit";
+export function Button({ children, onClick, disabled, kind = "plain", className = "", type = "button", "data-testid": testId }: {
+  children: ReactNode; onClick?: () => void; disabled?: boolean; kind?: "primary" | "plain" | "danger"; className?: string; type?: "button" | "submit"; "data-testid"?: string;
 }) {
   const look = kind === "primary" ? "grad text-white shadow-[0_8px_24px_rgba(124,92,255,.35)]" : kind === "danger" ? "border border-bad/40 text-bad" : "border border-line bg-panel2 text-fg";
   return (
-    <button type={type} onClick={onClick} disabled={disabled}
+    <button type={type} onClick={onClick} disabled={disabled} data-testid={testId}
       className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl px-5 text-[15px] font-semibold transition active:scale-[.98] disabled:opacity-40 disabled:shadow-none ${look} ${className}`}>
       {children}
     </button>
@@ -40,6 +40,6 @@ export function BlobImage({ blob, alt = "", className = "" }: { blob: Blob | nul
   return url ? <img src={url} alt={alt} className={className} draggable={false} /> : <div className={`bg-panel2 ${className}`} />;
 }
 
-export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-3xl border border-line bg-panel p-4 ${className}`}>{children}</section>;
+export function Card({ children, className = "", "data-testid": testId }: { children: ReactNode; className?: string; "data-testid"?: string }) {
+  return <section className={`rounded-3xl border border-line bg-panel p-4 ${className}`} data-testid={testId}>{children}</section>;
 }

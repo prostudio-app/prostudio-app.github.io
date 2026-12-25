@@ -1,16 +1,31 @@
 import { useEffect, useState } from "react";
 
 /** Tiny hash router: GitHub Pages serves one file, so routes live after "#". */
-export type Route = { name: "home" } | { name: "project"; id: string } | { name: "device" };
+export type Route = { name: "home" } | { name: "project"; id: string } | { name: "templates"; id: string } | { name: "edit"; id: string } | { name: "editor"; id: string } | { name: "device" };
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
-  if (parts[0] === "project" && parts[1]) return { name: "project", id: decodeURIComponent(parts[1]) };
+  if (parts[0] === "project" && parts[1]) {
+    const id = decodeURIComponent(parts[1]);
+    if (parts[2] === "templates") return { name: "templates", id };
+    if (parts[2] === "edit") return { name: "edit", id };
+    if (parts[2] === "editor") return { name: "editor", id };
+    return { name: "project", id };
+  }
   if (parts[0] === "device") return { name: "device" };
   return { name: "home" };
 }
 
-export const href = (r: Route): string => (r.name === "project" ? `#/project/${encodeURIComponent(r.id)}` : r.name === "device" ? "#/device" : "#/");
+export const href = (r: Route): string => {
+  switch (r.name) {
+    case "project": return `#/project/${encodeURIComponent(r.id)}`;
+    case "templates": return `#/project/${encodeURIComponent(r.id)}/templates`;
+    case "edit": return `#/project/${encodeURIComponent(r.id)}/edit`;
+    case "editor": return `#/project/${encodeURIComponent(r.id)}/editor`;
+    case "device": return "#/device";
+    default: return "#/";
+  }
+};
 export const navigate = (r: Route) => { location.hash = href(r); };
 
 export function useRoute(): Route {

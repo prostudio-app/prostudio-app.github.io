@@ -18,12 +18,36 @@ export interface MediaItem extends Omit<ProbedMedia, "thumbnail"> {
   analysis?: MediaAnalysis;
 }
 
+/** The choices that produced the project's timeline, so it can be regenerated or tweaked. */
+export interface EditSettings {
+  templateId: string;
+  seed: number;
+  /** scene instance id → media id chosen by the user ("your pick") */
+  pins: Record<string, string>;
+  /** the other scenes' media, frozen when the user replaced one scene so only that scene changes */
+  locked?: Record<string, string>;
+  includeAll: boolean;
+  title: string;
+  outro: string;
+  /** soundtrack: built-in generated style, the user's own song (with its detected beats), or none */
+  music?: MusicChoice;
+  /** true once the user changed the timeline in the advanced editor: no automatic regeneration */
+  manual?: boolean;
+}
+
+export type MusicChoice =
+  | { kind: "auto" }
+  | { kind: "generated"; style: "cinematic" | "energetic" | "soft" | "travel" | "corporate" }
+  | { kind: "upload"; mediaId: string; bpm: number; beatsMs: number[] }
+  | { kind: "none" };
+
 export interface Project {
   id: string;
   name: string;
   createdAt: number;
   updatedAt: number;
   timeline: Timeline;
+  edit?: EditSettings;
 }
 
 export interface ProjectStore {

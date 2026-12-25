@@ -1,0 +1,452 @@
+/**
+ * The compositor: draws a timeline frame on the GPU (WebGL2). The live preview and the MP4
+ * exporter both call render(timeMs), so the exported video matches the preview frame for frame.
+ *
+ * Passes per frame:
+ *   1. each visible clip → its own texture: crop window (cover + focal point + camera move),
+ *      rotation / 3D swing, blur, colour look, vignette, grain, RGB split, motion blur,
+ *      light-leak overlay, split screen, parallax
+ *   2. transition: the two clip textures through one of 15 transition shaders
+ *   3. final: cinema bars, then animated titles drawn with Canvas 2D on top
+ * WebGL2 is used for every device: it is available on all target phones and gives identical
+ * output in preview and export (phase-0 testing showed WebGPU readback is not reliable everywhere).
+ */
+import type { Clip, EffectRef, Timeline } from "../schema/timeline";
+import { activeAt, cropWindow, poseAt, sourceTimeMs, valueAt, type ClipPose } from "./timeline-math";
+import { LOOKS } from "./looks";
+import type { MediaSource } from "./media-source";
+import { drawText } from "./text";
+
+const VS = `#version 300 es
+out vec2 vUv;
+void main() {
+  vec2 p = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_VertexID & 2) << 1) - 1.0);
+  vUv = vec2((p.x + 1.0) * 0.5, (1.0 - p.y) * 0.5);
+  gl_Position = vec4(p, 0.0, 1.0);
+}`;
+
+const COMMON = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 o;
+uniform vec2 uOut;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+vec3 hue2rgb(float h) { h = fract(h); return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); }
+`;
+
+// ---- pass 1: one clip ------------------------------------------------------------------
+const CLIP_FS = COMMON + `
+uniform sampler2D uTex;
+uniform vec4 uWin;        // crop window centre (xy) and size (zw) in media UV
+uniform vec3 uRot;        // rotation (rad), rotationY (rad), opacity
+uniform float uBlur;      // 0..1
+uniform vec4 uGa;         // exposure, contrast, saturation, temperature
+uniform vec4 uGb;         // tint, fade, split, amount
+uniform vec3 uSh;         // shadow tint
+uniform vec3 uHi;         // highlight tint
+uniform vec4 uFx;         // vignette, grain, rgbSplit, motionBlur
+uniform vec2 uMdir;       // motion blur direction (UV per frame)
+uniform vec4 uFx2;        // directionalBlur amount, angle(rad), leak amount, leak hue (0..1)
+uniform vec2 uFx3;        // split panes (0/2/3), parallax depth
+uniform float uTime;      // seconds, for grain and moving leaks
+
+vec2 mapUv(vec2 p) {
+  float oa = uOut.x / uOut.y;
+  vec2 q = p - 0.5;
+  q.x *= oa;
+  float c = cos(-uRot.x), s = sin(-uRot.x);
+  q = mat2(c, -s, s, c) * q;
+  q.x /= max(0.2, 1.0 + sin(uRot.y) * q.x * 0.9);      // simple perspective for the 3D swing
+  q.y *= 1.0 + abs(sin(uRot.y)) * 0.15 * q.x;
+  q.x /= oa;
+  return uWin.xy + q * uWin.zw;
+}
+vec3 tap(vec2 uv) { return texture(uTex, clamp(uv, 0.0005, 0.9995)).rgb; }
+vec3 media(vec2 uv) {
+  vec3 col;
+  float rs = uFx.z * 0.012;
+  if (rs > 0.0) col = vec3(tap(uv + vec2(rs, 0.0)).r, tap(uv).g, tap(uv - vec2(rs, 0.0)).b);
+  else col = tap(uv);
+  float mb = uFx.w + uFx2.x;
+  vec2 dir = uMdir * uFx.w + vec2(cos(uFx2.y), sin(uFx2.y)) * uFx2.x * 0.02;
+  if (mb > 0.001 && length(dir) > 0.0002) {
+    vec3 acc = col; float n = 1.0;
+    for (int i = 1; i <= 6; i++) { float k = float(i) / 6.0 - 0.5; acc += tap(uv + dir * k * 2.0); n += 1.0; }
+    col = acc / n;
+  }
+  if (uBlur > 0.001) {
+    vec3 acc = col; float r = uBlur * 0.025;
+    for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398; acc += tap(uv + vec2(cos(a), sin(a)) * r) + tap(uv + vec2(cos(a), sin(a)) * r * 0.5); }
+    col = acc / 17.0;
+  }
+  return col;
+}
+vec3 grade(vec3 c) {
+  vec3 g = c * exp2(uGa.x);
+  g += vec3(uGa.w * 0.08, uGb.x * 0.05, -uGa.w * 0.08);
+  g = (g - 0.5) * (1.0 + uGa.y) + 0.5;
+  float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
+  g = mix(vec3(l), g, 1.0 + uGa.z);
+  g = g * (1.0 - uGb.y * 0.22) + uGb.y * 0.09;
+  float lum = clamp(dot(g, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+  g += uGb.z * (uSh * (1.0 - smoothstep(0.0, 0.55, lum)) + uHi * smoothstep(0.45, 1.0, lum));
+  return mix(c, clamp(g, 0.0, 1.0), uGb.w);
+}
+void main() {
+  vec2 p = vUv;
+  vec3 col;
+  float panes = uFx3.x;
+  if (panes >= 2.0) {
+    float idx = floor(p.y * panes);
+    vec2 lp = vec2(p.x, fract(p.y * panes));
+    vec2 uv = uWin.xy + (lp - 0.5) * vec2(uWin.z, uWin.w / panes) + vec2((idx - (panes - 1.0) * 0.5) * uWin.z * 0.22, 0.0);
+    col = media(uv);
+    float edge = min(lp.y, 1.0 - lp.y) * uOut.y / panes;
+    col *= smoothstep(0.0, 3.0, edge);
+  } else if (uFx3.y > 0.0) {
+    // parallax: a soft, slower background and a sharper inset foreground that moves more
+    vec2 bgUv = mapUv(0.5 + (p - 0.5) * (1.0 - 0.12 * uFx3.y));
+    vec3 bg = mix(media(bgUv), vec3(dot(media(bgUv), vec3(0.33))), 0.3) * 0.55;
+    vec2 inset = vec2(0.08, 0.06) * uFx3.y;
+    vec2 fp = (p - inset) / (1.0 - 2.0 * inset);
+    bool inside = all(greaterThanEqual(fp, vec2(0.0))) && all(lessThanEqual(fp, vec2(1.0)));
+    col = inside ? media(mapUv(fp)) : bg;
+  } else {
+    col = media(mapUv(p));
+  }
+  col = grade(col);
+  if (uFx2.z > 0.0) {
+    float t = uTime * 0.15;
+    vec2 lc = vec2(0.8 + 0.25 * sin(t), 0.15 + 0.2 * cos(t * 0.7));
+    float d = distance(p * vec2(uOut.x / uOut.y, 1.0), lc * vec2(uOut.x / uOut.y, 1.0));
+    col += hue2rgb(uFx2.w) * uFx2.z * smoothstep(0.9, 0.0, d) * 0.8;
+  }
+  float v = distance(p, vec2(0.5));
+  col *= 1.0 - uFx.x * smoothstep(0.32, 0.9, v);
+  if (uFx.y > 0.0) col += (hash(p * uOut + fract(uTime * 7.13)) - 0.5) * uFx.y * 0.16;
+  o = vec4(clamp(col, 0.0, 1.0) * uRot.z, 1.0);
+}`;
+
+// ---- pass 2: transition between two clip textures --------------------------------------
+export const TRANSITION_IDS: Record<string, number> = {
+  cut: 0, crossDissolve: 1, blurDissolve: 2, whipPan: 3, zoomPunch: 4, flash: 5, glitch: 6, lightLeak: 7, filmBurn: 8,
+  spin: 9, cube3d: 10, maskWipe: 11, circleReveal: 12, slide: 13, dipToBlack: 14,
+};
+
+const TRANS_FS = COMMON + `
+uniform sampler2D uA;
+uniform sampler2D uB;
+uniform float uP;
+uniform int uType;
+uniform vec2 uDir;
+uniform vec3 uPar;  // amount/intensity/blur, softness, hue(0..1) or turns
+// clip textures were drawn into framebuffers, which store rows bottom-up: flip y when reading
+vec3 A(vec2 uv) { uv = clamp(uv, 0.0, 1.0); return texture(uA, vec2(uv.x, 1.0 - uv.y)).rgb; }
+vec3 B(vec2 uv) { uv = clamp(uv, 0.0, 1.0); return texture(uB, vec2(uv.x, 1.0 - uv.y)).rgb; }
+vec3 blurA(vec2 uv, vec2 d) { vec3 c = vec3(0.0); for (int i = 0; i < 9; i++) c += A(uv + d * (float(i) / 8.0 - 0.5)); return c / 9.0; }
+vec3 blurB(vec2 uv, vec2 d) { vec3 c = vec3(0.0); for (int i = 0; i < 9; i++) c += B(uv + d * (float(i) / 8.0 - 0.5)); return c / 9.0; }
+vec3 disk(bool b, vec2 uv, float r) { vec3 c = b ? B(uv) : A(uv); for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398; vec2 o2 = vec2(cos(a), sin(a)) * r; c += b ? B(uv + o2) : A(uv + o2); } return c / 9.0; }
+float ease(float x) { return x < 0.5 ? 4.0 * x * x * x : 1.0 - pow(-2.0 * x + 2.0, 3.0) / 2.0; }
+void main() {
+  vec2 uv = vUv;
+  float p = clamp(uP, 0.0, 1.0), e = ease(p), bump = sin(p * 3.14159265);
+  float oa = uOut.x / uOut.y;
+  vec3 c;
+  if (uType == 0) { c = p < 0.5 ? A(uv) : B(uv); }
+  else if (uType == 1) { c = mix(A(uv), B(uv), e); }
+  else if (uType == 2) { float r = bump * 0.03 * uPar.x; c = mix(disk(false, uv, r), disk(true, uv, r), e); }
+  else if (uType == 3) {
+    vec2 d = uDir * bump * 0.25 * (0.4 + uPar.x);
+    c = e < 0.5 ? blurA(uv + uDir * e, d) : blurB(uv + uDir * (e - 1.0), d);
+  }
+  else if (uType == 4) {
+    float z = p < 0.5 ? 1.0 + e * 1.4 * uPar.x : 1.0 + (1.0 - e) * 1.4 * uPar.x;
+    vec2 q = (uv - 0.5) / z + 0.5;
+    vec3 acc = vec3(0.0);
+    for (int i = 0; i < 8; i++) { vec2 qi = mix(q, vec2(0.5), float(i) * 0.012 * bump); acc += p < 0.5 ? A(qi) : B(qi); }
+    c = acc / 8.0 + bump * 0.25;
+  }
+  else if (uType == 5) { c = mix(p < 0.5 ? A(uv) : B(uv), vec3(1.0), pow(bump, 2.0) * uPar.x); }
+  else if (uType == 6) {
+    float t = floor(p * 14.0);
+    float row = floor(uv.y * 22.0);
+    float jitter = (hash(vec2(row, t)) - 0.5) * 0.18 * bump * uPar.x;
+    vec2 g = vec2(uv.x + jitter, uv.y);
+    float s = 0.012 * bump * uPar.x;
+    bool useB = hash(vec2(row * 0.3, t + 1.0)) < p;
+    c = useB ? vec3(B(g + vec2(s, 0.0)).r, B(g).g, B(g - vec2(s, 0.0)).b) : vec3(A(g + vec2(s, 0.0)).r, A(g).g, A(g - vec2(s, 0.0)).b);
+    c += (hash(uv * uOut + t) - 0.5) * 0.2 * bump;
+  }
+  else if (uType == 7) {
+    vec3 leak = hue2rgb(uPar.z) * smoothstep(1.0, 0.0, abs(uv.x - (1.2 - 1.4 * p) - uv.y * 0.3) * 2.0);
+    c = mix(A(uv), B(uv), smoothstep(0.35, 0.65, p)) + leak * bump * 1.1;
+  }
+  else if (uType == 8) {
+    float n = hash(floor(uv * vec2(oa, 1.0) * 6.0)) * 0.5 + hash(floor(uv * vec2(oa, 1.0) * 13.0)) * 0.5;
+    float burn = smoothstep(0.0, 0.6, bump * (0.6 + 0.6 * n) * uPar.x - distance(uv, vec2(0.75, 0.3)) * 0.7);
+    c = mix(A(uv), B(uv), smoothstep(0.4, 0.6, p)) + vec3(1.0, 0.45, 0.1) * burn * 1.3;
+  }
+  else if (uType == 9) {
+    float ang = (p < 0.5 ? e : e - 1.0) * 6.2831853 * uPar.z;
+    float z = 1.0 + bump * 0.8;
+    vec2 q = (uv - 0.5) * vec2(oa, 1.0);
+    q = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * q * z;
+    q = q / vec2(oa, 1.0) + 0.5;
+    c = p < 0.5 ? disk(false, q, bump * 0.01) : disk(true, q, bump * 0.01);
+  }
+  else if (uType == 10) {
+    float x = uDir.x >= 0.0 ? uv.x : 1.0 - uv.x;
+    float b = 1.0 - e;
+    if (x < b) { float lx = x / max(b, 0.001); float sh = mix(1.0, 0.82, e); vec2 q = vec2(uDir.x >= 0.0 ? lx : 1.0 - lx, (uv.y - 0.5) / mix(1.0, sh, lx) + 0.5); c = A(q) * (1.0 - e * 0.5); }
+    else { float lx = (x - b) / max(e, 0.001); float sh = mix(0.82, 1.0, e); vec2 q = vec2(uDir.x >= 0.0 ? lx : 1.0 - lx, (uv.y - 0.5) / mix(sh, 1.0, lx) + 0.5); c = B(q) * (0.5 + e * 0.5); }
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) c = vec3(0.0);
+  }
+  else if (uType == 11) {
+    float coord = dot(uv - 0.5, -normalize(uDir)) + 0.5;
+    float soft = max(0.001, uPar.y);
+    // the incoming clip B grows from the starting edge: weight 0 at e = 0, 1 at e = 1
+    c = mix(B(uv), A(uv), smoothstep(e * (1.0 + soft) - soft, e * (1.0 + soft), 1.0 - coord));
+  }
+  else if (uType == 12) {
+    float d = distance(uv * vec2(oa, 1.0), vec2(0.5 * oa, 0.5));
+    float r = e * (0.5 * sqrt(oa * oa + 1.0) + uPar.y);
+    c = mix(B(uv), A(uv), smoothstep(r - uPar.y, r, d));
+  }
+  else if (uType == 13) { c = e < 1.0 && (uv + uDir * e).x <= 1.0 && (uv + uDir * e).x >= 0.0 && (uv + uDir * e).y <= 1.0 && (uv + uDir * e).y >= 0.0 ? A(uv + uDir * e) : B(uv + uDir * (e - 1.0)); }
+  else { c = p < 0.5 ? A(uv) * (1.0 - e * 2.0) : B(uv) * ((e - 0.5) * 2.0); }
+  o = vec4(clamp(c, 0.0, 1.0), 1.0);
+}`;
+
+// ---- pass 3: bars + text overlay -------------------------------------------------------
+const FINAL_FS = COMMON + `
+uniform sampler2D uSrc;
+uniform sampler2D uText;
+uniform float uBars;     // fraction of height covered by each bar
+uniform float uHasText;
+void main() {
+  vec3 c = texture(uSrc, vec2(vUv.x, 1.0 - vUv.y)).rgb; // framebuffer rows are bottom-up
+  if (vUv.y < uBars || vUv.y > 1.0 - uBars) c = vec3(0.0);
+  if (uHasText > 0.5) { vec4 t = texture(uText, vUv); c = c * (1.0 - t.a) + t.rgb; }
+  o = vec4(c, 1.0);
+}`;
+
+const DIRS: Record<string, [number, number]> = { left: [1, 0], right: [-1, 0], up: [0, 1], down: [0, -1] };
+const num = (v: unknown, d: number) => (typeof v === "number" ? v : d);
+
+interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer }
+
+export class Compositor {
+  readonly canvas: HTMLCanvasElement | OffscreenCanvas;
+  readonly width: number;
+  readonly height: number;
+  private gl: WebGL2RenderingContext;
+  private progs: { clip: WebGLProgram; trans: WebGLProgram; final: WebGLProgram };
+  private targets: Target[];
+  private mediaTex: [WebGLTexture, WebGLTexture];
+  private textTex: WebGLTexture;
+  private textCanvas: OffscreenCanvas;
+  private uni = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
+
+  constructor(canvas: HTMLCanvasElement | OffscreenCanvas, width: number, height: number) {
+    this.canvas = canvas;
+    this.width = width;
+    this.height = height;
+    canvas.width = width;
+    canvas.height = height;
+    const gl = canvas.getContext("webgl2", { preserveDrawingBuffer: true, premultipliedAlpha: false, antialias: false, alpha: false }) as WebGL2RenderingContext | null;
+    if (!gl) throw new Error("This device can't run the video engine (WebGL2 is not available).");
+    this.gl = gl;
+    this.progs = { clip: this.program(CLIP_FS), trans: this.program(TRANS_FS), final: this.program(FINAL_FS) };
+    this.targets = [this.target(), this.target(), this.target()];
+    this.mediaTex = [this.texture(), this.texture()];
+    this.textTex = this.texture();
+    this.textCanvas = new OffscreenCanvas(width, height);
+    gl.bindVertexArray(gl.createVertexArray());
+  }
+
+  private program(fs: string): WebGLProgram {
+    const gl = this.gl;
+    const sh = (type: number, src: string) => {
+      const s = gl.createShader(type)!;
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error("shader: " + gl.getShaderInfoLog(s));
+      return s;
+    };
+    const p = gl.createProgram()!;
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, VS));
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error("link: " + gl.getProgramInfoLog(p));
+    return p;
+  }
+
+  private texture(): WebGLTexture {
+    const gl = this.gl, t = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+    return t;
+  }
+
+  private target(): Target {
+    const gl = this.gl, tex = this.texture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.width, this.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const fbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return { tex, fbo };
+  }
+
+  private u(p: WebGLProgram, name: string): WebGLUniformLocation | null {
+    let m = this.uni.get(p);
+    if (!m) { m = new Map(); this.uni.set(p, m); }
+    if (!m.has(name)) m.set(name, this.gl.getUniformLocation(p, name));
+    return m.get(name)!;
+  }
+
+  private draw(p: WebGLProgram, out: WebGLFramebuffer | null, textures: WebGLTexture[], set: (u: (n: string) => WebGLUniformLocation | null) => void) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, out);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.useProgram(p);
+    textures.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
+    gl.uniform2f(this.u(p, "uOut"), this.width, this.height);
+    set((n) => this.u(p, n));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private renderClip(clip: Clip, local: number, timeMs: number, mediaAspect: number, slot: 0 | 1, target: Target) {
+    const gl = this.gl;
+    const pose: ClipPose = poseAt(clip.keyframes, local);
+    const outAspect = this.width / this.height;
+    const win = cropWindow(mediaAspect, outAspect, clip.focal, pose);
+    const fx = new Map<string, EffectRef>(clip.effects.map((e) => [e.type, e]));
+    const grade = fx.get("grade");
+    const look = LOOKS[String(grade?.params.look ?? "natural")] ?? LOOKS.natural;
+    const amount = num(grade?.params.amount, grade ? 1 : 0);
+    // motion blur follows how fast the frame is moving right now
+    const ahead = poseAt(clip.keyframes, Math.min(1, local + 0.02));
+    const mdir: [number, number] = [(ahead.x - pose.x) * 1.5, (ahead.y - pose.y) * 1.5];
+    const leak = fx.get("lightLeakOverlay");
+    const dirBlur = fx.get("directionalBlur");
+    this.draw(this.progs.clip, target.fbo, [this.mediaTex[slot]], (u) => {
+      gl.uniform1i(u("uTex"), 0);
+      gl.uniform4f(u("uWin"), win.cx, win.cy, win.w, win.h);
+      gl.uniform3f(u("uRot"), (pose.rotation * Math.PI) / 180, (pose.rotationY * Math.PI) / 180, Math.max(0, Math.min(1, pose.opacity)));
+      gl.uniform1f(u("uBlur"), Math.max(0, pose.blur));
+      gl.uniform4f(u("uGa"), look.exposure, look.contrast, look.saturation, look.temperature);
+      gl.uniform4f(u("uGb"), look.tint, look.fade, look.split, amount);
+      gl.uniform3f(u("uSh"), ...look.shadow);
+      gl.uniform3f(u("uHi"), ...look.highlight);
+      gl.uniform4f(u("uFx"), num(fx.get("vignette")?.params.amount, 0), num(fx.get("filmGrain")?.params.amount, 0), num(fx.get("rgbSplit")?.params.amount, 0), num(fx.get("motionBlur")?.params.amount, 0));
+      gl.uniform2f(u("uMdir"), mdir[0], mdir[1]);
+      gl.uniform4f(u("uFx2"), num(dirBlur?.params.amount, 0), (num(dirBlur?.params.angle, 0) * Math.PI) / 180, num(leak?.params.amount, 0), num(leak?.params.hue, 30) / 360);
+      gl.uniform2f(u("uFx3"), fx.has("splitScreen") ? num(fx.get("splitScreen")!.params.panes, 2) : 0, num(fx.get("parallax")?.params.depth, 0));
+      gl.uniform1f(u("uTime"), timeMs / 1000);
+    });
+  }
+
+  private upload(slot: 0 | 1, image: TexImageSource) {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.mediaTex[slot]);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+  }
+
+  /** Render the frame at `timeMs` into the canvas. */
+  /** `strict` (export): a clip whose picture can't be read is an error instead of a black frame. */
+  async render(tl: Timeline, timeMs: number, media: MediaSource, strict = false): Promise<void> {
+    const gl = this.gl;
+    // a lost context (phone backgrounded the app, GPU reset) draws nothing: never hand out blank frames
+    if (gl.isContextLost()) throw new Error("The graphics engine was reset (the app may have gone to the background). Please try again.");
+    const act = activeAt(tl, timeMs);
+    const load = async (c: Clip | undefined, key: string) => {
+      if (!c?.assetId) return null;
+      const asset = tl.assets[c.assetId];
+      const src = asset.kind === "video" ? sourceTimeMs(c, timeMs, asset.durationMs) : 0;
+      return media.frame(c.assetId, src, key);
+    };
+    const [fa, fb] = await Promise.all([load(act.a?.clip, act.a?.clip.id ?? "a"), load(act.b?.clip, act.b?.clip.id ?? "b")]);
+    if (strict) {
+      for (const [x, f] of [[act.a, fa], [act.b, fb]] as const) {
+        if (x?.clip.assetId && !f) throw new Error(`Couldn't read "${tl.assets[x.clip.assetId]?.name ?? x.clip.assetId}" at ${(timeMs / 1000).toFixed(1)} s.`);
+      }
+    }
+
+    const [ta, tb, tc] = this.targets;
+    let shown: Target = ta;
+    if (act.a && fa) { this.upload(0, fa.image); this.renderClip(act.a.clip, act.a.local, timeMs, fa.width / fa.height, 0, ta); }
+    else { gl.bindFramebuffer(gl.FRAMEBUFFER, ta.fbo); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+    if (act.b && fb && act.transition) {
+      this.upload(1, fb.image);
+      this.renderClip(act.b.clip, act.b.local, timeMs, fb.width / fb.height, 1, tb);
+      const x = act.transition;
+      const id = TRANSITION_IDS[x.type] ?? 1;
+      const dir = DIRS[String(x.params.direction ?? "left")] ?? DIRS.left;
+      const par: [number, number, number] = [
+        num(x.params.amount ?? x.params.intensity ?? x.params.blur, 0.7),
+        num(x.params.softness, 0.12),
+        x.type === "spin" ? num(x.params.turns, 0.5) : num(x.params.hue, 30) / 360,
+      ];
+      this.draw(this.progs.trans, tc.fbo, [ta.tex, tb.tex], (u) => {
+        gl.uniform1i(u("uA"), 0);
+        gl.uniform1i(u("uB"), 1);
+        gl.uniform1f(u("uP"), act.progress);
+        gl.uniform1i(u("uType"), id);
+        gl.uniform2f(u("uDir"), dir[0], dir[1]);
+        gl.uniform3f(u("uPar"), ...par);
+      });
+      shown = tc;
+    }
+
+    // cinema bars from the clip on screen (the incoming one during a transition)
+    const top = act.b && act.transition && act.progress > 0.5 ? act.b.clip : act.a?.clip;
+    const lb = top?.effects.find((e) => e.type === "letterbox");
+    const aspect = this.width / this.height;
+    const bars = lb ? (aspect >= 1 ? Math.max(0, (1 - aspect / num(lb.params.ratio, 2.39)) / 2) : 0.07) : 0;
+
+    const hasText = act.texts.length > 0;
+    if (hasText) {
+      const g = this.textCanvas.getContext("2d")!;
+      g.clearRect(0, 0, this.width, this.height);
+      for (const t of act.texts) drawText(g, t.clip, t.local, this.width, this.height, bars);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.textTex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.textCanvas);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    }
+    this.draw(this.progs.final, null, [shown.tex, this.textTex], (u) => {
+      gl.uniform1i(u("uSrc"), 0);
+      gl.uniform1i(u("uText"), 1);
+      gl.uniform1f(u("uBars"), bars);
+      gl.uniform1f(u("uHasText"), hasText ? 1 : 0);
+    });
+  }
+
+  /** Read back the current frame (for tests and the preview = export check). */
+  readPixels(): Uint8Array {
+    const gl = this.gl;
+    const px = new Uint8Array(this.width * this.height * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(0, 0, this.width, this.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return px;
+  }
+
+  /** Free GPU resources. The canvas stays usable, so a new Compositor can take it over (React re-mounts). */
+  destroy() {
+    const gl = this.gl;
+    if (gl.isContextLost()) return;
+    for (const t of this.targets) { gl.deleteFramebuffer(t.fbo); gl.deleteTexture(t.tex); }
+    for (const t of [...this.mediaTex, this.textTex]) gl.deleteTexture(t);
+    for (const p of Object.values(this.progs)) gl.deleteProgram(p);
+  }
+}
+
+export { valueAt };

@@ -51,7 +51,15 @@ try {
       const r = await send("Runtime.evaluate", { expression: st.eval, awaitPromise: true, returnByValue: true });
       const v = r.result?.result?.value ?? r.result?.exceptionDetails?.exception?.description;
       console.log((st.log || "eval") + ":", typeof v === "string" ? v : JSON.stringify(v));
-      if (st.expect && !(typeof v === "string" && new RegExp(st.expect).test(v))) { failed = true; console.log("  FAIL: expected /" + st.expect + "/"); }
+      if (st.expect && !(typeof v === "string" && new RegExp(st.expect).test(v))) {
+        failed = true;
+        console.log("  FAIL: expected /" + st.expect + "/");
+        // evidence for the failure: what the screen showed, and a screenshot
+        const why = await send("Runtime.evaluate", { expression: "location.hash + ' || ' + document.body.innerText.replace(/\\n+/g, ' | ').slice(0, 500)", returnByValue: true });
+        console.log("  SCREEN: " + (why.result?.result?.value ?? "(page not responding)"));
+        const shot = await send("Page.captureScreenshot", { format: "png" });
+        if (shot.result) { const f = path.join(shots, `FAIL_${path.basename(process.argv[2], ".json")}_${plan.steps.indexOf(st)}.png`); fs.writeFileSync(f, Buffer.from(shot.result.data, "base64")); console.log("  SHOT: " + f); }
+      }
     }
     if (st.shot) {
       const r = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: !!st.full });
