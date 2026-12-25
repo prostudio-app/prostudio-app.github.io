@@ -35,7 +35,7 @@
    "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Choose a template\")); if(!b) return 'NO BUTTON Choose a template'; b.click(); return 'clicked Choose a template'; })()"
   },
   {
-   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<20000){ const v=(()=>{ try { return document.querySelectorAll('[data-testid=template-list] li').length === 5 && [...document.querySelectorAll('[data-testid=template-list] button')].every(b => !b.disabled) && 'gallery'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<20000){ const v=(()=>{ try { return document.querySelectorAll('[data-testid=template-list] li').length === 13 && [...document.querySelectorAll('[data-testid=template-list] button')].every(b => !b.disabled) && 'gallery'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,500)); } return 'TIMEOUT'; })()",
    "log": "gallery",
    "expect": "gallery"
   },
