@@ -76,6 +76,12 @@ export class SoundtrackPlayer {
     this.startMs = ms;
   }
   stop() { try { this.node?.stop(); } catch { /* already stopped */ } this.node = null; }
-  /** Clock of the playing soundtrack (ms), so the picture follows the music. */
-  now(): number | null { return this.node && this.ctx ? this.startMs + (this.ctx.currentTime - this.startedAt) * 1000 : null; }
+  /**
+   * Clock of the playing soundtrack (ms), so the picture follows the music. Null while the audio
+   * isn't actually running (blocked or not started yet): the player then uses its own clock, so
+   * the picture never freezes waiting for sound.
+   */
+  now(): number | null { return this.node && this.ctx && this.ctx.state === "running" ? this.startMs + (this.ctx.currentTime - this.startedAt) * 1000 : null; }
+  /** Release the audio device (call when the screen closes). */
+  close() { this.stop(); this.ctx?.close().catch(() => undefined); this.ctx = null; }
 }

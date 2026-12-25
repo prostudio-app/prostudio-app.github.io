@@ -20,6 +20,7 @@ export function TemplatesScreen({ id }: { id: string }) {
 
   useEffect(() => {
     let urls: string[] = [];
+    let alive = true;
     (async () => {
       const p = await store.getProject(id);
       if (!p) { navigate({ name: "home" }); return; }
@@ -27,10 +28,11 @@ export function TemplatesScreen({ id }: { id: string }) {
       setProject(p); setMedia(m);
       const ranked = [...m].sort((a, b) => (b.analysis?.quality ?? 0) - (a.analysis?.quality ?? 0)).slice(0, 8);
       const blobs = await Promise.all(ranked.map((x) => store.getThumbnail(x.id)));
+      if (!alive) return; // left the screen meanwhile: don't create URLs nobody will free
       urls = blobs.filter((b): b is Blob => !!b).map((b) => URL.createObjectURL(b));
       setThumbs(urls);
     })().catch((e) => setError((e as Error).message));
-    return () => urls.forEach((u) => URL.revokeObjectURL(u));
+    return () => { alive = false; urls.forEach((u) => URL.revokeObjectURL(u)); };
   }, [id]);
 
   const choose = async (templateId: string) => {

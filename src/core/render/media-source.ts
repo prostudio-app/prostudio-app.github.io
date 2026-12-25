@@ -72,15 +72,31 @@ export interface AssetBlob { kind: "image" | "video"; blob: Blob }
 /** A MediaSource over stored files. `maxEdge` caps decode size (small for preview, output size for export). */
 export class BlobMediaSource implements MediaSource {
   private images = new Map<string, Promise<ImageBitmap | null>>();
-  private videos = new Map<string, VideoReader>();
+  private videos = new Map<string, { reader: VideoReader; lastCall: number }>();
+  private calls = 0;
+  private disposed = false;
+  /** photos kept decoded at once; phones run out of memory with a hundred full-size bitmaps */
+  private static readonly MAX_IMAGES = 24;
+  /** a video reader not used for this many frame requests is closed (it reopens if needed again) */
+  private static readonly IDLE_CALLS = 90;
 
   constructor(private readonly assets: (id: string) => Promise<AssetBlob | null>, private readonly maxEdge: number) {}
 
   async frame(assetId: string, sourceMs: number, key: string): Promise<Drawable | null> {
+    if (this.disposed) return null;
+    const call = ++this.calls;
+    if (call % 30 === 0) this.evictIdle(call);
     const a = await this.assets(assetId);
-    if (!a) return null;
+    if (!a || this.disposed) return null;
     if (a.kind === "image") {
+      const cached = this.images.get(assetId);
+      if (cached) { this.images.delete(assetId); this.images.set(assetId, cached); } // most recently used last
       if (!this.images.has(assetId)) {
+        while (this.images.size >= BlobMediaSource.MAX_IMAGES) {
+          const [oldId, old] = this.images.entries().next().value!;
+          this.images.delete(oldId);
+          old.then((b) => b?.close()).catch(() => undefined);
+        }
         this.images.set(assetId, (async () => {
           const bmp = await createImageBitmap(a.blob, { imageOrientation: "from-image" });
           const k = Math.min(1, this.maxEdge / Math.max(bmp.width, bmp.height));
@@ -94,14 +110,20 @@ export class BlobMediaSource implements MediaSource {
       return bmp ? { image: bmp, width: bmp.width, height: bmp.height } : null;
     }
     const id = `${assetId}|${key}`;
-    let r = this.videos.get(id);
-    if (!r) { r = new VideoReader(a.blob, this.maxEdge); this.videos.set(id, r); }
-    const wc = await r.frameAt(sourceMs / 1000);
+    let entry = this.videos.get(id);
+    if (!entry) { entry = { reader: new VideoReader(a.blob, this.maxEdge), lastCall: call }; this.videos.set(id, entry); }
+    entry.lastCall = call;
+    const wc = await entry.reader.frameAt(sourceMs / 1000);
     return wc ? { image: wc.canvas as unknown as TexImageSource, width: wc.canvas.width, height: wc.canvas.height } : null;
   }
 
+  private evictIdle(now: number) {
+    for (const [id, v] of this.videos) if (now - v.lastCall > BlobMediaSource.IDLE_CALLS) { v.reader.dispose(); this.videos.delete(id); }
+  }
+
   dispose() {
-    for (const r of this.videos.values()) r.dispose();
+    this.disposed = true;
+    for (const v of this.videos.values()) v.reader.dispose();
     this.videos.clear();
     for (const p of this.images.values()) p.then((b) => b?.close()).catch(() => undefined);
     this.images.clear();

@@ -45,6 +45,12 @@ export async function exportTimeline(tl: Timeline, assets: (id: string) => Promi
   }
   if (!(await canEncodeVideo(codec, size))) throw new Error("This device can't encode video.");
 
+  // every file the edit uses must still be in the project (a removed photo would export as black)
+  const usedIds = [...new Set(tl.tracks.flatMap((tr) => tr.clips).map((c) => c.assetId).filter((x): x is string => !!x))];
+  const missing: string[] = [];
+  for (const id of usedIds) if (!(await assets(id))) missing.push(tl.assets[id]?.name ?? id);
+  if (missing.length) throw new Error(`These files are no longer in the project: ${missing.join(", ")}. Add them back or replace their clips.`);
+
   const canvas = new OffscreenCanvas(size.width, size.height);
   const comp = new Compositor(canvas, size.width, size.height);
   const media = new BlobMediaSource(assets, Math.max(size.width, size.height));
@@ -69,7 +75,7 @@ export async function exportTimeline(tl: Timeline, assets: (id: string) => Promi
     for (let n = 0; n < frames; n++) {
       if (opts.signal?.aborted) throw new DOMException("Export cancelled", "AbortError");
       const ms = (n * 1000) / opts.fps;
-      await comp.render(tl, ms, media);
+      await comp.render(tl, ms, media, true);
       await video.add(n / opts.fps, 1 / opts.fps);
       if (n % 5 === 0) opts.onProgress?.(n / frames);
     }

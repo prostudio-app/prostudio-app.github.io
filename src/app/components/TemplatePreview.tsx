@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Keyframe } from "../../core/schema/timeline";
+import { valueAt } from "../../core/render/timeline-math";
 import type { TemplateDef } from "../../core/templates/schema";
 import { MOTIONS } from "../../core/templates/motion";
 
@@ -8,12 +8,7 @@ import { MOTIONS } from "../../core/templates/motion";
  * rhythm (bpm), camera moves and transition style, drawn with CSS. The real engine-rendered
  * preview arrives with the compositor (phase 5).
  */
-const at = (kfs: Keyframe[] | undefined, t: number, fallback: number) => {
-  if (!kfs?.length) return fallback;
-  if (t <= kfs[0].t) return kfs[0].v;
-  for (let i = 1; i < kfs.length; i++) if (t <= kfs[i].t) return kfs[i - 1].v + ((t - kfs[i - 1].t) / (kfs[i].t - kfs[i - 1].t)) * (kfs[i].v - kfs[i - 1].v);
-  return kfs[kfs.length - 1].v;
-};
+const at = valueAt; // the same keyframe maths (and easing) as the real renderer
 
 const TRANSITION_STYLE: Record<string, (p: number) => React.CSSProperties> = {
   flash: (p) => ({ background: `rgba(255,255,255,${1 - p})` }),

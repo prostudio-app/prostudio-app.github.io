@@ -73,17 +73,23 @@ export function Player({ timeline, assets, audio, onTime, seekTo }: {
     s.startPerf = performance.now();
     s.startMs = s.time >= duration - 50 ? 0 : s.time;
     audio?.play(s.startMs);
-    let raf = 0;
+    let raf = 0, lastResync = 0;
+    let cancelled = false; // this run only: a newer run (after a trim or pause) must not be ended by this one
     const loop = async () => {
-      if (!s.playing) return;
-      const t = audio?.now() ?? s.startMs + (performance.now() - s.startPerf);
-      if (t >= duration) { s.time = duration; await draw(duration - 1); setPlaying(false); return; }
+      if (cancelled || !s.playing) return;
+      const now = performance.now();
+      const own = s.startMs + (now - s.startPerf);
+      const a = audio?.now() ?? null;
+      // follow the music clock; if the sound started late and drifted, restart it at the picture's time
+      if (a !== null && Math.abs(a - own) > 250 && now - lastResync > 1000) { audio?.play(own); lastResync = now; }
+      const t = a !== null && Math.abs(a - own) <= 250 ? a : own;
+      if (t >= duration) { s.time = duration; await draw(duration - 1); if (!cancelled) setPlaying(false); return; }
       s.time = t;
       if (!s.rendering) await draw(t);
-      raf = requestAnimationFrame(loop);
+      if (!cancelled) raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    return () => { s.playing = false; cancelAnimationFrame(raf); audio?.stop(); };
+    return () => { cancelled = true; s.playing = false; cancelAnimationFrame(raf); audio?.stop(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, duration]);
 

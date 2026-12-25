@@ -22,8 +22,10 @@ export interface MediaItem extends Omit<ProbedMedia, "thumbnail"> {
 export interface EditSettings {
   templateId: string;
   seed: number;
-  /** scene instance id → media id chosen by the user */
+  /** scene instance id → media id chosen by the user ("your pick") */
   pins: Record<string, string>;
+  /** the other scenes' media, frozen when the user replaced one scene so only that scene changes */
+  locked?: Record<string, string>;
   includeAll: boolean;
   title: string;
   outro: string;

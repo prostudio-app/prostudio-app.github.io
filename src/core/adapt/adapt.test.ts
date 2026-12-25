@@ -157,6 +157,29 @@ describe("adaptation engine", () => {
     expect([after.startMs, after.durationMs, after.motion, after.transitionIn?.type]).toEqual([target.startMs, target.durationMs, target.motion, target.transitionIn?.type]);
   });
 
+  it("replacing one scene with the rest locked changes only that scene", () => {
+    const t = templateById("cinematic-rise")!;
+    const media = Array.from({ length: 12 }, (_, i) => photo(i, { quality: 40 + i * 5 }));
+    const a = adaptTemplate(t, media, { output: out, seed: 4 });
+    const hero = a.plan.find((p) => p.sceneId === "hero")!;
+    const other = media.find((m) => !a.plan.some((p) => p.mediaId === m.id)) ?? media.find((m) => m.id !== hero.mediaId)!;
+    const locked = Object.fromEntries(a.plan.filter((p) => p.instanceId !== hero.instanceId).map((p) => [p.instanceId, p.mediaId]));
+    const b = adaptTemplate(t, media, { output: out, seed: 4, pins: { ...locked, [hero.instanceId]: other.id } });
+    const changed = b.plan.filter((p, i) => p.mediaId !== a.plan[i].mediaId).map((p) => p.instanceId);
+    expect(changed).toEqual([hero.instanceId]);
+  });
+
+  it("a pin alone does not shift the random choices of the other scenes", () => {
+    const t = templateById("beat-rush")!;
+    const media = tenAndFive();
+    const a = adaptTemplate(t, media, { output: out, seed: 7 });
+    const target = a.plan[3];
+    const pick = media.find((m) => m.id !== target.mediaId && !a.plan.some((p) => p.mediaId === m.id)) ?? media.find((m) => m.id !== target.mediaId)!;
+    const b = adaptTemplate(t, media, { output: out, seed: 7, pins: { [target.instanceId]: pick.id } });
+    const same = b.plan.filter((p, i) => p.mediaId === a.plan[i].mediaId).length;
+    expect(same / a.plan.length).toBeGreaterThan(0.6);
+  });
+
   it("gives a different but valid edit for another seed", () => {
     const t = templateById("beat-rush")!;
     const a = adaptTemplate(t, tenAndFive(), { output: out, seed: 1 });

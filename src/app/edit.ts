@@ -5,6 +5,7 @@ import { templateById } from "../core/templates/library";
 import { beatGrid } from "../core/audio/beats";
 import { generateMusic, styleFor, type MusicStyle } from "../core/audio/generate";
 import type { SoundSources } from "../core/audio/mix";
+import type { AssetBlob } from "../core/render/media-source";
 import type { TemplateDef } from "../core/templates/schema";
 import { store } from "./store";
 
@@ -29,7 +30,7 @@ export async function generateEdit(project: Project, media: MediaItem[], edit: E
   const song = music.kind === "upload" ? media.find((m) => m.id === music.mediaId) : undefined;
   const beatsMs = music.kind === "upload" && song && music.beatsMs.length > 8 ? music.beatsMs : undefined;
   const result = adaptTemplate(t, usableMedia(media), {
-    output: project.timeline.output, seed: edit.seed, pins: edit.pins, includeAll: edit.includeAll, title: edit.title, outro: edit.outro, beatsMs,
+    output: project.timeline.output, seed: edit.seed, pins: { ...edit.locked, ...edit.pins }, includeAll: edit.includeAll, title: edit.title, outro: edit.outro, beatsMs,
   });
   const tl = result.timeline;
   const style = musicStyle(t, edit);
@@ -47,8 +48,37 @@ export async function generateEdit(project: Project, media: MediaItem[], edit: E
   return { project: next, result };
 }
 
-/** Decoded sound for the mixer: generated music, uploaded songs and the clips' own sound (cached). */
+/** Stored files, read once per app session and shared by every screen. */
+const blobCache = new Map<string, Promise<Blob | null>>();
+export const getMediaBlob = (mediaId: string): Promise<Blob | null> => {
+  if (!blobCache.has(mediaId)) blobCache.set(mediaId, store.getFile(mediaId));
+  return blobCache.get(mediaId)!;
+};
+/** The compositor's view of a project's media: kind + file for an asset id. */
+export const assetBlobFor = (media: MediaItem[]) => {
+  const byId = new Map(media.map((m) => [m.id, m]));
+  return async (assetId: string): Promise<AssetBlob | null> => {
+    const m = byId.get(assetId);
+    const blob = m ? await getMediaBlob(assetId) : null;
+    return m && blob ? { kind: m.kind === "video" ? "video" : "image", blob } : null;
+  };
+};
+
+/**
+ * Decoded sound for the mixer: generated music, uploaded songs and the clips' own sound. A small
+ * least-recently-used cache: every regenerate can make a new track (~14 MB for 40 s), so old
+ * ones are dropped instead of piling up in memory.
+ */
 const decoded = new Map<string, Promise<AudioBuffer | null>>();
+const MAX_DECODED = 6;
+function remember(key: string, make: () => Promise<AudioBuffer | null>): Promise<AudioBuffer | null> {
+  const hit = decoded.get(key);
+  if (hit) { decoded.delete(key); decoded.set(key, hit); return hit; }
+  while (decoded.size >= MAX_DECODED) decoded.delete(decoded.keys().next().value!);
+  const p = make();
+  decoded.set(key, p);
+  return p;
+}
 let decoderCtx: OfflineAudioContext | null = null;
 async function decodeBlob(blob: Blob): Promise<AudioBuffer | null> {
   decoderCtx ??= new OfflineAudioContext(2, 48000, 48000);
@@ -60,17 +90,10 @@ export const soundSources: SoundSources = {
     // generated music is composed only as long as the edit needs (rounded up to 5 s for reuse)
     const len = Math.ceil((durationMs + 1000) / 5000) * 5000;
     const key = m ? `${assetId}@${len}` : assetId;
-    if (!decoded.has(key)) {
-      decoded.set(key, m
-        ? generateMusic(m[1] as MusicStyle, +m[2], len, +m[3])
-        : store.getFile(assetId).then((b) => (b ? decodeBlob(b) : null)));
-    }
-    return decoded.get(key)!;
+    return remember(key, () => (m ? generateMusic(m[1] as MusicStyle, +m[2], len, +m[3]) : getMediaBlob(assetId).then((b) => (b ? decodeBlob(b) : null))));
   },
   clipSound(assetId) {
-    const key = "clip:" + assetId;
-    if (!decoded.has(key)) decoded.set(key, store.getFile(assetId).then((b) => (b ? decodeBlob(b) : null)));
-    return decoded.get(key)!;
+    return remember("clip:" + assetId, () => getMediaBlob(assetId).then((b) => (b ? decodeBlob(b) : null)));
   },
 };
 

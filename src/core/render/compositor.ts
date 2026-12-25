@@ -204,7 +204,8 @@ void main() {
   else if (uType == 11) {
     float coord = dot(uv - 0.5, -normalize(uDir)) + 0.5;
     float soft = max(0.001, uPar.y);
-    c = mix(A(uv), B(uv), smoothstep(e * (1.0 + soft) - soft, e * (1.0 + soft), 1.0 - coord));
+    // the incoming clip B grows from the starting edge: weight 0 at e = 0, 1 at e = 1
+    c = mix(B(uv), A(uv), smoothstep(e * (1.0 + soft) - soft, e * (1.0 + soft), 1.0 - coord));
   }
   else if (uType == 12) {
     float d = distance(uv * vec2(oa, 1.0), vec2(0.5 * oa, 0.5));
@@ -359,8 +360,11 @@ export class Compositor {
   }
 
   /** Render the frame at `timeMs` into the canvas. */
-  async render(tl: Timeline, timeMs: number, media: MediaSource): Promise<void> {
+  /** `strict` (export): a clip whose picture can't be read is an error instead of a black frame. */
+  async render(tl: Timeline, timeMs: number, media: MediaSource, strict = false): Promise<void> {
     const gl = this.gl;
+    // a lost context (phone backgrounded the app, GPU reset) draws nothing: never hand out blank frames
+    if (gl.isContextLost()) throw new Error("The graphics engine was reset (the app may have gone to the background). Please try again.");
     const act = activeAt(tl, timeMs);
     const load = async (c: Clip | undefined, key: string) => {
       if (!c?.assetId) return null;
@@ -369,6 +373,11 @@ export class Compositor {
       return media.frame(c.assetId, src, key);
     };
     const [fa, fb] = await Promise.all([load(act.a?.clip, act.a?.clip.id ?? "a"), load(act.b?.clip, act.b?.clip.id ?? "b")]);
+    if (strict) {
+      for (const [x, f] of [[act.a, fa], [act.b, fb]] as const) {
+        if (x?.clip.assetId && !f) throw new Error(`Couldn't read "${tl.assets[x.clip.assetId]?.name ?? x.clip.assetId}" at ${(timeMs / 1000).toFixed(1)} s.`);
+      }
+    }
 
     const [ta, tb, tc] = this.targets;
     let shown: Target = ta;
@@ -430,7 +439,14 @@ export class Compositor {
     return px;
   }
 
-  destroy() { this.gl.getExtension("WEBGL_lose_context")?.loseContext(); }
+  /** Free GPU resources. The canvas stays usable, so a new Compositor can take it over (React re-mounts). */
+  destroy() {
+    const gl = this.gl;
+    if (gl.isContextLost()) return;
+    for (const t of this.targets) { gl.deleteFramebuffer(t.fbo); gl.deleteTexture(t.tex); }
+    for (const t of [...this.mediaTex, this.textTex]) gl.deleteTexture(t);
+    for (const p of Object.values(this.progs)) gl.deleteProgram(p);
+  }
 }
 
 export { valueAt };

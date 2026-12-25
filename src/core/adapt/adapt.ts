@@ -60,10 +60,15 @@ export interface ScenePlan {
 
 export interface AdaptResult { timeline: Timeline; plan: ScenePlan[]; durationMs: number }
 
-/** Small seeded random generator (mulberry32) so "regenerate" is repeatable in tests. */
-function rng(seed: number) {
-  let a = seed >>> 0;
-  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+/**
+ * Seeded jitter for one (scene, media) pair, 0..1. It depends only on the seed and the pair, not
+ * on how many choices came before, so pinning one scene can't shift the choices of the others.
+ */
+function jitter(seed: number, scene: string, media: string): number {
+  let h = (seed * 2654435761) >>> 0;
+  for (const ch of scene + "|" + media) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d) >>> 0; h ^= h >>> 12;
+  return (h >>> 0) / 4294967296;
 }
 
 /** Average playback speed of a speed setting over the clip (to know how much source it eats). */
@@ -146,7 +151,7 @@ const ROLE_PRIORITY: Record<SceneDef["role"], number> = { hero: 0, opener: 1, cl
 
 export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOptions): AdaptResult {
   if (!media.length) throw new Error("Add at least one photo or video first.");
-  const rand = rng(opts.seed ?? 1);
+  const seed = opts.seed ?? 1;
   const out = opts.output;
   const instances = expandScenes(t, media.length, !!opts.includeAll);
 
@@ -177,17 +182,21 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
   const scores: number[] = instances.map(() => 0);
   const used = new Map<string, number>();
   const byId = new Map(media.map((m) => [m.id, m]));
+  // pinned scenes first: their media is taken before any other scene chooses
+  instances.forEach((ins, k) => {
+    const pin = opts.pins?.[ins.instanceId];
+    if (pin && byId.has(pin)) { assigned[k] = byId.get(pin)!; used.set(pin, (used.get(pin) ?? 0) + 1); }
+  });
   for (const k of order) {
     const ins = instances[k];
-    const pin = opts.pins?.[ins.instanceId];
+    if (assigned[k]) continue;
     const need = (clipEnd(k) - clipStart(k)) * averageSpeed(ins.def.speed ?? 1);
-    if (pin && byId.has(pin)) { assigned[k] = byId.get(pin)!; used.set(pin, (used.get(pin) ?? 0) + 1); continue; }
     let best: AdaptMedia | null = null, bestScore = -Infinity;
     for (const m of media) {
       const uses = used.get(m.id) ?? 0;
       const neighbour = assigned[k - 1]?.id === m.id || assigned[k + 1]?.id === m.id;
       // the seeded jitter is what makes "regenerate" give a visibly different (still sensible) edit
-      const s = scoreFor(ins.def.want, m, out, need) - uses * 60 - (neighbour ? 80 : 0) + rand() * 18;
+      const s = scoreFor(ins.def.want, m, out, need) - uses * 60 - (neighbour ? 80 : 0) + jitter(seed, ins.instanceId, m.id) * 18;
       if (s > bestScore) { bestScore = s; best = m; }
     }
     assigned[k] = best;

@@ -3,6 +3,7 @@ import { History, deleteClip, moveClip, replaceMedia, setLook, setMotion, setSpe
 import { adaptTemplate, type AdaptMedia } from "../adapt/adapt";
 import { templateById } from "../templates/library";
 import { ASPECTS, timelineDurationMs, validateTimeline, type Timeline } from "../schema/timeline";
+import { poseAt, sourceTimeMs } from "../render/timeline-math";
 
 const media: AdaptMedia[] = [
   ...Array.from({ length: 6 }, (_, i) => ({ id: `p${i}`, kind: "image" as const, name: `p${i}.jpg`, width: 1200, height: 1600, durationMs: 0, hasAudio: false })),
@@ -117,6 +118,48 @@ describe("editing operations", () => {
     const after = main(out)[2];
     expect([after.assetId, after.startMs, after.durationMs]).toEqual(["new", c.startMs, c.durationMs]);
     expect(after.keyframes).toEqual(c.keyframes);
+    sound(out);
+  });
+
+  it("splits seamlessly through a speed ramp and a camera move (no jump in source time or zoom)", () => {
+    let tl = base();
+    const v = main(tl).find((c) => c.assetId === "v1")!;
+    tl = setSpeed(tl, v.id, { ramp: [{ t: 0, v: 1 }, { t: 0.5, v: 0.4 }, { t: 1, v: 1 }] });
+    tl = setMotion(tl, v.id, "pushIn");
+    const c = main(tl).find((x) => x.id === v.id)!;
+    const at = c.startMs + Math.round(c.durationMs * 0.37);
+    const local = (at - c.startMs) / c.durationMs; // the split lands on a whole millisecond
+    const before = { src: sourceTimeMs(c, at, 10_000), scale: poseAt(c.keyframes, local).scale };
+    const out = splitClip(tl, c.id, at);
+    const i = main(out).findIndex((x) => x.id === c.id);
+    const [a, b] = [main(out)[i], main(out)[i + 1]];
+    expect(Math.abs(sourceTimeMs(a, a.startMs + a.durationMs, 10_000) - before.src)).toBeLessThanOrEqual(2);
+    expect(Math.abs(sourceTimeMs(b, b.startMs, 10_000) - before.src)).toBeLessThanOrEqual(2);
+    expect(poseAt(a.keyframes, 1).scale).toBeCloseTo(before.scale, 5);
+    expect(poseAt(b.keyframes, 0).scale).toBeCloseTo(before.scale, 5);
+    sound(out);
+  });
+
+  it("replacing with a short video keeps the clip's length (slows it down instead)", () => {
+    const tl = base();
+    const c = main(tl)[2];
+    const out = replaceMedia(tl, c.id, { id: "short", kind: "video", name: "short.mov", width: 1080, height: 1920, durationMs: 800, hasAudio: false });
+    const after = main(out)[2];
+    expect(after.durationMs).toBe(c.durationMs);
+    expect(timelineDurationMs(out)).toBe(timelineDurationMs(tl));
+    expect((after.source.speed as number) * after.durationMs).toBeLessThanOrEqual(800 + 1);
+    sound(out);
+  });
+
+  it("changing speed keeps the clip's length and stays inside the source", () => {
+    const tl = base();
+    const v = main(tl).find((c) => c.assetId === "v1")!;
+    const out = setSpeed(tl, v.id, 2);
+    const after = main(out).find((c) => c.id === v.id)!;
+    expect(after.durationMs).toBe(v.durationMs);
+    // the in-point moves as early as needed; if even the whole source is too short, the clip
+    // starts at 0 and the renderer holds the last frame for the rest (the length stays on the beat)
+    expect(after.source.inMs).toBe(Math.max(0, Math.min(v.source.inMs, Math.round(10_000 - 2 * v.durationMs))));
     sound(out);
   });
 

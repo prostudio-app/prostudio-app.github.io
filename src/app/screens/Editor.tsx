@@ -7,12 +7,11 @@ import { EFFECTS } from "../../core/effects/catalog";
 import { MOTIONS } from "../../core/templates/motion";
 import { LOOKS } from "../../core/render/looks";
 import { SoundtrackPlayer, mixSoundtrack } from "../../core/audio/mix";
-import type { AssetBlob } from "../../core/render/media-source";
 import { store } from "../store";
 import { href, navigate } from "../router";
 import { BlobImage, Button, Card, TopBar } from "../components/ui";
 import { Player } from "../components/Player";
-import { soundSources } from "../edit";
+import { assetBlobFor, soundSources } from "../edit";
 
 const TRANSITIONS = ["cut", ...Object.values(EFFECTS).filter((e) => e.kind === "transition" && e.name !== "cut").map((e) => e.name)];
 const CLIP_FX = ["vignette", "filmGrain", "rgbSplit", "motionBlur", "lightLeakOverlay", "letterbox", "parallax", "splitScreen"];
@@ -20,8 +19,6 @@ const TEXT_ANIMS = Object.values(EFFECTS).filter((e) => e.kind === "text").map((
 const STYLES = ["bold", "serif", "mono", "script"] as const;
 const label = (name: string) => EFFECTS[name]?.label ?? name.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
 
-const blobCache = new Map<string, Promise<Blob | null>>();
-const getBlob = (id: string) => { if (!blobCache.has(id)) blobCache.set(id, store.getFile(id)); return blobCache.get(id)!; };
 
 /** The advanced editor: multitrack timeline, drag to reorder, trim, split, effects, undo/redo. */
 export function EditorScreen({ id }: { id: string }) {
@@ -57,12 +54,8 @@ export function EditorScreen({ id }: { id: string }) {
   }, [tl]);
 
   const audio = useMemo(() => ({ play: (ms: number) => soundtrack.current.play(ms), stop: () => soundtrack.current.stop(), now: () => soundtrack.current.now() }), []);
-  const byId = useMemo(() => new Map(media.map((m) => [m.id, m])), [media]);
-  const assetBlob = async (assetId: string): Promise<AssetBlob | null> => {
-    const m = byId.get(assetId);
-    const b = m ? await getBlob(assetId) : null;
-    return m && b ? { kind: m.kind === "video" ? "video" : "image", blob: b } : null;
-  };
+  const assetBlob = useMemo(() => assetBlobFor(media), [media]);
+  useEffect(() => () => soundtrack.current.close(), []);
 
   if (!project || !tl || !history.current) return <div className="min-h-screen"><TopBar title="Editor" back={href({ name: "edit", id })} />{error && <p className="p-4 text-bad">{error}</p>}</div>;
   const h = history.current;
@@ -169,7 +162,7 @@ export function EditorScreen({ id }: { id: string }) {
 
         {selClip && isText && (
           <Card data-testid="text-inspector">
-            <Row label="Text"><input className="sel w-full" defaultValue={selClip.text!.content} key={selClip.id} onBlur={(e) => commit(setText(tl, selClip.id, { content: e.target.value }))} data-testid="text-content" /></Row>
+            <Row label="Text"><input className="sel w-full" defaultValue={selClip.text!.content} key={selClip.id} onBlur={(e) => { if (e.target.value !== selClip.text!.content) commit(setText(tl, selClip.id, { content: e.target.value })); }} data-testid="text-content" /></Row>
             <Row label="Animation">
               <select className="sel" value={selClip.text!.animation ?? "textRiseBlur"} onChange={(e) => commit(setText(tl, selClip.id, { animation: e.target.value }))}>
                 {TEXT_ANIMS.map((a) => <option key={a} value={a}>{label(a)}</option>)}
@@ -260,7 +253,7 @@ function TimelineView({ tl, pps, playhead, sel, thumbs, onSelect, onSeek, onMove
             return (
               <div key={c.id} data-testid="tl-clip" data-clip={c.id} onPointerDown={(e) => down(e, c.id, "move")}
                 className={`absolute top-1 h-12 overflow-hidden rounded-lg border-2 ${sel === c.id ? "border-accent" : "border-black/40"} ${d ? "opacity-80 shadow-xl" : ""}`}
-                style={{ left, width: w, zIndex: d ? 50 : i + 1, background: "#222" }}>
+                style={{ left, width: w, zIndex: d ? 50 : i + 1, background: "#222", touchAction: "none" }}>
                 <BlobImage blob={thumbs[c.assetId ?? ""] ?? null} className="pointer-events-none h-full w-full object-cover opacity-90" />
                 {x && <span className="pointer-events-none absolute left-0 top-0 h-full bg-accent2/40" style={{ width: px(x.durationMs) }} title={x.type} />}
                 <span onPointerDown={(e) => down(e, c.id, "trim")} data-testid="trim-handle" className="absolute right-0 top-0 h-full w-3 cursor-ew-resize bg-white/70" style={{ touchAction: "none" }} />

@@ -5,15 +5,15 @@ import { averageSpeed } from "../../core/adapt/adapt";
 import { templateById } from "../../core/templates/library";
 import { EFFECTS } from "../../core/effects/catalog";
 import { formatDuration } from "../../core/util/format";
+import { timelineDurationMs } from "../../core/schema/timeline";
 import { store } from "../store";
 import { href, navigate } from "../router";
 import { BlobImage, Button, Card, TopBar } from "../components/ui";
-import { generateEdit, musicStyle, songSamples, soundSources } from "../edit";
+import { assetBlobFor, generateEdit, musicStyle, songSamples, soundSources } from "../edit";
 import { SoundtrackPlayer, mixSoundtrack } from "../../core/audio/mix";
 import { STYLES, type MusicStyle } from "../../core/audio/generate";
 import { exportTimeline, type ExportQuality, type ExportResult } from "../../core/export/exportTimeline";
 import { Player } from "../components/Player";
-import type { AssetBlob } from "../../core/render/media-source";
 
 const ROLE: Record<ScenePlan["role"], string> = { opener: "Opening", build: "Build-up", burst: "Fast cut", hero: "Hero moment", montage: "Montage", closer: "Closing" };
 const MOTION: Record<string, string> = {
@@ -21,9 +21,6 @@ const MOTION: Record<string, string> = {
   tiltUp: "Tilt up", tiltDown: "Tilt down", drift: "Drift", shakeHit: "Shake hit", spinIn: "Spin in", swing3d: "3D swing", riseFade: "Rise & fade",
 };
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
-
-const blobCache = new Map<string, Promise<Blob | null>>();
-const getBlob = (mediaId: string) => { if (!blobCache.has(mediaId)) blobCache.set(mediaId, store.getFile(mediaId)); return blobCache.get(mediaId)!; };
 
 export function EditScreen({ id }: { id: string }) {
   const [project, setProject] = useState<Project | null>(null);
@@ -45,11 +42,16 @@ export function EditScreen({ id }: { id: string }) {
   const [exportUrl, setExportUrl] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   const songInput = useRef<HTMLInputElement>(null);
+  /** the newest edit settings, updated as soon as a change starts (two quick changes must not undo each other) */
+  const editRef = useRef<EditSettings | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; abort.current?.abort(); soundtrack.current.close(); }; }, []);
 
   const run = useCallback(async (p: Project, m: MediaItem[], edit: EditSettings) => {
     setBusy(true); setError(null);
     try {
       const { project: next, result } = await generateEdit(p, m, edit);
+      editRef.current = next.edit ?? null;
       setProject(next); setPlan(result.plan); setDuration(result.durationMs);
     } catch (e) {
       setError((e as Error).message);
@@ -69,8 +71,9 @@ export function EditScreen({ id }: { id: string }) {
       if (p.edit.manual) {
         // hand-edited in the advanced editor: show it as it is, never regenerate silently
         setProject(p);
+        editRef.current = p.edit;
         setPlan([]); // the storyboard describes generated edits; the editor shows hand edits
-        setDuration(p.timeline.tracks[0].clips.reduce((a, c) => Math.max(a, c.startMs + c.durationMs), 0));
+        setDuration(timelineDurationMs(p.timeline));
       } else await run(p, m, p.edit); // regenerate from the saved settings: media may have changed meanwhile
     })().catch((e) => setError((e as Error).message));
   }, [id, run]);
@@ -85,7 +88,9 @@ export function EditScreen({ id }: { id: string }) {
         const buf = await mixSoundtrack(timeline, soundSources);
         if (!alive) return;
         soundtrack.current.buffer = buf;
-        setSound(buf ? (timeline.music ? `♪ ${timeline.assets[timeline.music.assetId]?.name ?? "Music"}` : "♪ Clip sound") : "No sound");
+        const song = timeline.music ? timeline.assets[timeline.music.assetId] : undefined;
+        const short = song && !song.id.startsWith("gen-") && song.durationMs < timelineDurationMs(timeline) - 500;
+        setSound(buf ? (song ? `♪ ${song.name}${short ? " · shorter than the edit: the end is silent" : ""}` : "♪ Clip sound") : "No sound");
       } catch (e) { if (alive) setSound("Sound unavailable: " + (e as Error).message); }
     }, 250);
     return () => { alive = false; clearTimeout(t); };
@@ -96,13 +101,16 @@ export function EditScreen({ id }: { id: string }) {
   if (!project?.edit) return <div className="min-h-screen"><TopBar title="Loading…" back={href({ name: "project", id })} />{error && <p className="p-4 text-bad">{error}</p>}</div>;
   const edit = project.edit;
   const template = templateById(edit.templateId)!;
-  const update = (patch: Partial<EditSettings>) => run(project, media, { ...edit, ...patch, manual: false });
-  const byId = new Map(media.map((m) => [m.id, m]));
-  const assetBlob = async (assetId: string): Promise<AssetBlob | null> => {
-    const m = byId.get(assetId);
-    const blob = m ? await getBlob(assetId) : null;
-    return m && blob ? { kind: m.kind === "video" ? "video" : "image", blob } : null;
+  // changes that ask for a different edit release the frozen scenes; text and replacements keep them
+  const update = (patch: Partial<EditSettings>) => {
+    const reshuffle = "seed" in patch || "templateId" in patch || "includeAll" in patch || "music" in patch;
+    const base = editRef.current ?? edit;
+    const next: EditSettings = { ...base, ...(reshuffle ? { locked: undefined } : {}), ...patch, manual: false };
+    editRef.current = next;
+    return run(project, media, next);
   };
+  const byId = new Map(media.map((m) => [m.id, m]));
+  const assetBlob = assetBlobFor(media);
 
   const addSong = async (f: File) => {
     setSongBusy("Reading your song…");
@@ -116,9 +124,16 @@ export function EditScreen({ id }: { id: string }) {
       if (!s) throw new Error("this phone can't decode the song");
       const { detectBeats } = await import("../../core/audio/beats");
       const r = detectBeats(s.samples, s.sampleRate);
+      if (!mounted.current) return; // the user left: don't touch the project behind their back
+      // re-read: the project may have changed while the beats were being found
+      const fresh = await store.getProject(id);
+      if (!fresh?.edit) return;
       const m = await store.listMedia(id);
       setMedia(m);
-      await run(project, m, { ...edit, music: { kind: "upload", mediaId: item.id, bpm: r.bpm, beatsMs: r.beatsMs } });
+      const base = editRef.current ?? fresh.edit;
+      const next: EditSettings = { ...base, music: { kind: "upload", mediaId: item.id, bpm: r.bpm, beatsMs: r.beatsMs }, locked: undefined, manual: false };
+      editRef.current = next;
+      await run(fresh, m, next);
     } catch (e) {
       setError("Song not added: " + (e as Error).message);
     } finally {
@@ -161,7 +176,7 @@ export function EditScreen({ id }: { id: string }) {
         <Player timeline={project.timeline} assets={assetBlob} audio={playerAudio} />
 
         <div className="grid grid-cols-1 gap-2">
-          <Button onClick={() => navigate({ name: "editor", id })} data-testid="open-editor">✎ Advanced editor (timeline, trims, effects)</Button>
+          <Button onClick={() => navigate({ name: "editor", id })} disabled={!!songBusy} data-testid="open-editor">✎ Advanced editor (timeline, trims, effects)</Button>
           {edit.manual && (
             <p className="rounded-2xl border border-accent/40 bg-accent/10 p-3 text-xs text-[#c9c3ff]" data-testid="manual-note">
               You edited this by hand. The changes below (regenerate, template, media, music, text) rebuild the edit and replace your hand edits.
@@ -171,12 +186,12 @@ export function EditScreen({ id }: { id: string }) {
 
         <Card>
           <div className="grid grid-cols-2 gap-2">
-            <Button onClick={() => update({ seed: edit.seed + 1 })} disabled={busy}>↻ Regenerate</Button>
-            <Button onClick={() => navigate({ name: "templates", id })}>Change template</Button>
+            <Button onClick={() => update({ seed: edit.seed + 1 })} disabled={busy || !!songBusy}>↻ Regenerate</Button>
+            <Button onClick={() => navigate({ name: "templates", id })} disabled={!!songBusy}>Change template</Button>
           </div>
           <label className="mt-3 flex items-center justify-between gap-3 text-sm">
             <span>Use all my media <span className="block text-xs text-muted">Off: the editor keeps the best shots</span></span>
-            <input type="checkbox" checked={edit.includeAll} onChange={(e) => update({ includeAll: e.target.checked })} className="h-5 w-5 accent-accent" data-testid="include-all" />
+            <input type="checkbox" checked={edit.includeAll} disabled={!!songBusy} onChange={(e) => update({ includeAll: e.target.checked })} className="h-5 w-5 accent-accent" data-testid="include-all" />
           </label>
           <div className="mt-3 grid grid-cols-2 gap-2">
             <label className="text-xs text-muted">Title
@@ -200,7 +215,7 @@ export function EditScreen({ id }: { id: string }) {
               const m = edit.music ?? { kind: "auto" };
               const on = k === "auto" ? m.kind === "auto" : k === "none" ? m.kind === "none" : m.kind === "generated" && m.style === k;
               return (
-                <button key={k} onClick={() => update({ music: k === "auto" ? { kind: "auto" } : k === "none" ? { kind: "none" } : { kind: "generated", style: k as MusicStyle } })}
+                <button key={k} disabled={!!songBusy} onClick={() => update({ music: k === "auto" ? { kind: "auto" } : k === "none" ? { kind: "none" } : { kind: "generated", style: k as MusicStyle } })}
                   className={`rounded-full border px-3 py-1.5 text-sm font-semibold ${on ? "grad border-transparent text-white" : "border-line bg-panel2"}`}>{label}</button>
               );
             })}
@@ -234,7 +249,7 @@ export function EditScreen({ id }: { id: string }) {
                     <BlobImage blob={thumbs[s.mediaId] ?? null} className="h-16 w-12 shrink-0 rounded-lg object-cover" />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5 text-sm font-semibold">
-                        {ROLE[s.role]}{s.pinned && <span className="rounded bg-accent/25 px-1 text-[10px] text-[#c9c3ff]">your pick</span>}{s.reused && <span className="rounded bg-line px-1 text-[10px] text-muted">reused</span>}
+                        {ROLE[s.role]}{edit.pins[s.instanceId] && <span className="rounded bg-accent/25 px-1 text-[10px] text-[#c9c3ff]">your pick</span>}{s.reused && <span className="rounded bg-line px-1 text-[10px] text-muted">reused</span>}
                       </span>
                       <span className="block truncate text-xs text-muted">{secs(s.startMs)}–{secs(s.startMs + s.durationMs)} · {MOTION[s.motion] ?? s.motion}{sp < 0.98 ? ` · slow-mo ${Math.round(sp * 100)}%` : ""}</span>
                       <span className="block truncate text-[11px] text-muted">{m?.name}{m?.kind === "video" ? ` · uses ${secs(s.inMs)}–${secs(s.inMs + Math.min(m.durationMs, s.durationMs * sp))}` : ""}</span>
@@ -246,7 +261,7 @@ export function EditScreen({ id }: { id: string }) {
                       <ul className="grid grid-cols-5 gap-1.5">
                         {media.filter((x) => x.kind !== "audio").map((x) => (
                           <li key={x.id}>
-                            <button onClick={() => { setReplacing(null); update({ pins: { ...edit.pins, [s.instanceId]: x.id } }); }} data-testid="replace-option"
+                            <button onClick={() => { setReplacing(null); update({ pins: { ...edit.pins, [s.instanceId]: x.id }, locked: Object.fromEntries(plan.filter((o) => o.instanceId !== s.instanceId).map((o) => [o.instanceId, o.mediaId])) }); }} data-testid="replace-option"
                               className={`block w-full overflow-hidden rounded-lg border ${x.id === s.mediaId ? "border-accent" : "border-transparent"}`}>
                               <BlobImage blob={thumbs[x.id] ?? null} className="aspect-square w-full object-cover" />
                             </button>
