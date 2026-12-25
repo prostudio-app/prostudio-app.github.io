@@ -1,0 +1,92 @@
+{
+ "url": "http://127.0.0.1:8766/#/",
+ "load": 3000,
+ "steps": [
+  {
+   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"New video\")); if(!b) return 'NO BUTTON New video'; b.click(); return 'clicked New video'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<60000){ const v=(()=>{ try { return location.hash.startsWith('#/project/') && document.querySelector('[data-testid=media-summary]')?.textContent; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,400)); } return 'TIMEOUT'; })()",
+   "log": "project",
+   "expect": "0 photos"
+  },
+  {
+   "files": {
+    "selector": "#add-media",
+    "paths": [
+     "${MEDIA}/set/photo01.jpg",
+     "${MEDIA}/set/photo03.jpg",
+     "${MEDIA}/set/photo05.jpg",
+     "${MEDIA}/set/photo08.jpg",
+     "${MEDIA}/set/clip1.mp4",
+     "${MEDIA}/set/clip5.mp4",
+     "${MEDIA}/face.jpg"
+    ]
+   }
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<120000){ const v=(()=>{ try { return document.querySelector('[data-testid=media-grid]')?.children.length === 7 && 'imported'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,400)); } return 'TIMEOUT'; })()",
+   "log": "imported",
+   "expect": "imported"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<600000){ const v=(()=>{ try { return !document.querySelector('[data-testid=analysis-status]') && 'analysed'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,400)); } return 'TIMEOUT'; })()",
+   "log": "analysis",
+   "expect": "analysed"
+  },
+  {
+   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Choose a template\")); if(!b) return 'NO BUTTON Choose a template'; b.click(); return 'clicked Choose a template'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<20000){ const v=(()=>{ try { return document.querySelectorAll('[data-testid=template-preview]').length === 5 && 'gallery'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,400)); } return 'TIMEOUT'; })()"
+  },
+  {
+   "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Use this\")); if(!b) return 'NO BUTTON Use this'; b.click(); return 'clicked Use this'; })()"
+  },
+  {
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<30000){ const v=(()=>{ try { return document.querySelector('[data-testid=player-canvas]')?.__seek && document.querySelectorAll('[data-testid=scene]').length > 0 && 'player ready'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,400)); } return 'TIMEOUT'; })()",
+   "log": "player",
+   "expect": "player ready"
+  },
+  {
+   "eval": "\nwindow.__px = async (ms) => { const c = document.querySelector('[data-testid=player-canvas]'); await c.__seek(ms);\n  const t = document.createElement('canvas'); t.width = 54; t.height = 96; const g = t.getContext('2d'); g.drawImage(c, 0, 0, 54, 96);\n  return g.getImageData(0, 0, 54, 96).data; };\nwindow.__mean = (d) => { let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i+1] + d[i+2]; return s / (d.length / 4) / 3; };\nwindow.__diff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i += 4) s += Math.abs(a[i]-b[i]) + Math.abs(a[i+1]-b[i+1]) + Math.abs(a[i+2]-b[i+2]); return s / (a.length / 4) / 3; };\nwindow.__row = (d, y) => { let s = 0; for (let x = 0; x < 54; x++) { const i = (y * 54 + x) * 4; s += d[i] + d[i+1] + d[i+2]; } return s / 54 / 3; };\n'helpers ready'"
+  },
+  {
+   "eval": "(async()=>{\n  const out = []; const ok = (c, m) => out.push((c ? 'OK ' : 'BAD ') + m);\n  const tl = await (async()=>{ const db=await new Promise((r)=>{const q=indexedDB.open('prostudio'); q.onsuccess=()=>r(q.result);}); const all=await new Promise((r)=>{const q=db.transaction('projects').objectStore('projects').getAll(); q.onsuccess=()=>r(q.result);}); db.close(); return all[0].timeline; })();\n  const f1 = await __px(1500), f2 = await __px(3500);\n  ok(__mean(f1) > 15 && __mean(f2) > 15, 'picture is not black: ' + __mean(f1).toFixed(0) + ', ' + __mean(f2).toFixed(0));\n  ok(__diff(f1, f2) > 3, 'picture moves over time: diff ' + __diff(f1, f2).toFixed(1));\n  ok(__row(f1, 1) < 6 && __row(f1, 94) < 6 && __row(f1, 48) > 10, 'cinema bars black top/bottom: ' + __row(f1, 1).toFixed(1) + '/' + __row(f1, 94).toFixed(1) + ', middle ' + __row(f1, 48).toFixed(0));\n  const x = tl.transitions.find(t => t.type === 'flash') || tl.transitions[0];\n  const to = tl.tracks[0].clips.find(c => c.id === x.toClipId);\n  const before = await __px(to.startMs - 200), mid = await __px(to.startMs + x.durationMs / 2), after = await __px(to.startMs + x.durationMs + 200);\n  ok(__diff(mid, before) > 4 && __diff(mid, after) > 4, x.type + ' transition midpoint differs from both sides: ' + __diff(mid, before).toFixed(1) + ' / ' + __diff(mid, after).toFixed(1));\n  if (x.type === 'flash') ok(__mean(mid) > __mean(before) + 20, 'flash brightens the frame: ' + __mean(before).toFixed(0) + ' -> ' + __mean(mid).toFixed(0));\n  const text = tl.tracks.find(t => t.kind === 'text').clips[0];\n  const noText = await __px(text.startMs - 100 > 0 ? text.startMs - 100 : 0), withText = await __px(text.startMs + text.durationMs * 0.5);\n  let changedLow = 0; for (let y = 55; y < 85; y++) changedLow += Math.abs(__row(withText, y) - __row(noText, y));\n  ok(changedLow > 20, 'title drawn in the lower part: change ' + changedLow.toFixed(0));\n  const back = await __px(1500);\n  ok(__diff(back, f1) < 2, 'seeking back gives the same frame again: diff ' + __diff(back, f1).toFixed(2));\n  return (out.every(s => s.startsWith('OK')) ? 'ALL OK | ' : 'SOME BAD | ') + out.join(' | ');\n})()",
+   "log": "compositor checks",
+   "expect": "^ALL OK"
+  },
+  {
+   "eval": "(async()=>{ await document.querySelector('[data-testid=player-canvas]').__seek(1200); window.scrollTo(0,0); return 'at 1.2s'; })()"
+  },
+  {
+   "wait": 300,
+   "shot": "p5_title"
+  },
+  {
+   "eval": "(async()=>{ const db=await new Promise((r)=>{const q=indexedDB.open('prostudio'); q.onsuccess=()=>r(q.result);}); const all=await new Promise((r)=>{const q=db.transaction('projects').objectStore('projects').getAll(); q.onsuccess=()=>r(q.result);}); db.close(); const tl=all[0].timeline; const x=tl.transitions.find(t=>t.type==='whipPan'); const to=tl.tracks[0].clips.find(c=>c.id===x.toClipId); await document.querySelector('[data-testid=player-canvas]').__seek(to.startMs + x.durationMs*0.45); return 'whip pan at ' + (to.startMs + x.durationMs*0.45); })()",
+   "log": "seek"
+  },
+  {
+   "wait": 300,
+   "shot": "p5_whippan"
+  },
+  {
+   "eval": "(async()=>{ const c=document.querySelector('[data-testid=player-canvas]'); const dur=+document.querySelector('[data-testid=scrubber]').max; await c.__seek(dur*0.55); return 'mid ' + Math.round(dur*0.55); })()"
+  },
+  {
+   "wait": 300,
+   "shot": "p5_mid"
+  },
+  {
+   "eval": "(async()=>{ await document.querySelector('[data-testid=player-canvas]').__seek(0); document.querySelector('[data-testid=scrubber]').dispatchEvent(new Event('input', {bubbles:true})); document.querySelector('[data-testid=play]').click(); await new Promise(r=>setTimeout(r,2500)); const t=document.querySelector('[data-testid=player-time]').textContent; return 'after 2.5s of play: ' + t; })()",
+   "log": "play",
+   "expect": "after 2.5s of play: 0:0[1-3]"
+  },
+  {
+   "eval": "document.documentElement.scrollWidth + ' page width'",
+   "log": "fits phone",
+   "expect": "^390 "
+  }
+ ]
+}

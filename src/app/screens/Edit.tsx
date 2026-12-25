@@ -9,6 +9,8 @@ import { store } from "../store";
 import { href, navigate } from "../router";
 import { BlobImage, Button, Card, TopBar } from "../components/ui";
 import { generateEdit } from "../edit";
+import { Player } from "../components/Player";
+import type { AssetBlob } from "../../core/render/media-source";
 
 const ROLE: Record<ScenePlan["role"], string> = { opener: "Opening", build: "Build-up", burst: "Fast cut", hero: "Hero moment", montage: "Montage", closer: "Closing" };
 const MOTION: Record<string, string> = {
@@ -16,6 +18,9 @@ const MOTION: Record<string, string> = {
   tiltUp: "Tilt up", tiltDown: "Tilt down", drift: "Drift", shakeHit: "Shake hit", spinIn: "Spin in", swing3d: "3D swing", riseFade: "Rise & fade",
 };
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+
+const blobCache = new Map<string, Promise<Blob | null>>();
+const getBlob = (mediaId: string) => { if (!blobCache.has(mediaId)) blobCache.set(mediaId, store.getFile(mediaId)); return blobCache.get(mediaId)!; };
 
 export function EditScreen({ id }: { id: string }) {
   const [project, setProject] = useState<Project | null>(null);
@@ -56,6 +61,11 @@ export function EditScreen({ id }: { id: string }) {
   const template = templateById(edit.templateId)!;
   const update = (patch: Partial<EditSettings>) => run(project, media, { ...edit, ...patch });
   const byId = new Map(media.map((m) => [m.id, m]));
+  const assetBlob = async (assetId: string): Promise<AssetBlob | null> => {
+    const m = byId.get(assetId);
+    const blob = m ? await getBlob(assetId) : null;
+    return m && blob ? { kind: m.kind === "video" ? "video" : "image", blob } : null;
+  };
 
   return (
     <div className="min-h-screen pb-36">
@@ -63,6 +73,8 @@ export function EditScreen({ id }: { id: string }) {
         right={<span className="pr-1 text-sm text-muted" data-testid="edit-duration">{formatDuration(duration)}</span>} />
       <main className="mx-auto max-w-2xl space-y-4 px-4 pt-4">
         {error && <p className="rounded-2xl border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
+
+        <Player timeline={project.timeline} assets={assetBlob} />
 
         <Card>
           <div className="grid grid-cols-2 gap-2">
@@ -136,8 +148,8 @@ export function EditScreen({ id }: { id: string }) {
 
       <div className="safe-bottom fixed inset-x-0 bottom-0 z-20 border-t border-line bg-ink/90 backdrop-blur-xl">
         <div className="mx-auto max-w-2xl p-3">
-          <Button kind="primary" className="w-full" disabled>▶ Watch the edit</Button>
-          <p className="mt-1.5 text-center text-xs text-muted">The timeline is ready. Playback and export arrive with the compositor (phase 5).</p>
+          <Button kind="primary" className="w-full" disabled>Export video</Button>
+          <p className="mt-1.5 text-center text-xs text-muted">Export arrives in the next step of this build.</p>
         </div>
       </div>
     </div>
