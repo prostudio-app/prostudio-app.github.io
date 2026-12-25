@@ -41,6 +41,7 @@ export function EditScreen({ id }: { id: string }) {
   const [fps, setFps] = useState<24 | 30 | 60>(30);
   const [codec, setCodec] = useState<"avc" | "hevc">("avc");
   const [exporting, setExporting] = useState<number | null>(null);
+  const exportStart = useRef(0);
   const [exported, setExported] = useState<ExportResult | null>(null);
   const [exportUrl, setExportUrl] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
@@ -148,6 +149,7 @@ export function EditScreen({ id }: { id: string }) {
 
   const runExport = async () => {
     setExported(null); setExporting(0); setError(null);
+    exportStart.current = performance.now();
     abort.current = new AbortController();
     try {
       const audio = await mixSoundtrack(project.timeline, soundSources);
@@ -331,13 +333,22 @@ export function EditScreen({ id }: { id: string }) {
           {exporting !== null && (
             <div className="mt-3">
               <div className="h-2 overflow-hidden rounded-full bg-line"><div className="grad h-full transition-all" style={{ width: `${Math.round(exporting * 100)}%` }} /></div>
-              <div className="mt-1 flex justify-between text-xs text-muted"><span data-testid="export-progress">Exporting… {Math.round(exporting * 100)}%</span><button onClick={() => abort.current?.abort()} className="text-bad">Cancel</button></div>
+              <div className="mt-1 flex justify-between text-xs text-muted"><span data-testid="export-progress">Exporting… {Math.round(exporting * 100)}%{(() => {
+                // time left, from the pace so far (shown once there is enough to judge)
+                const spent = (performance.now() - exportStart.current) / 1000;
+                if (exporting < 0.05 || spent < 3) return "";
+                const left = Math.max(0, spent / exporting - spent);
+                return ` · about ${left < 60 ? `${Math.ceil(left)} s` : `${Math.ceil(left / 60)} min`} left`;
+              })()}</span><button onClick={() => abort.current?.abort()} className="text-bad">Cancel</button></div>
             </div>
           )}
           {exported && exportUrl && (
             <div className="mt-3 space-y-2" data-testid="export-result">
               <video src={exportUrl} controls playsInline className="max-h-[50vh] w-full rounded-2xl bg-black" data-testid="export-video" />
               <p className="text-xs text-muted" data-testid="export-stats">{exported.width}×{exported.height} · {exported.fps} fps · {exported.codec === "avc" ? "H.264" : "HEVC"} · {(exported.file.size / 1e6).toFixed(1)} MB · {exported.audio ? "with sound" : "silent"} · made in {exported.elapsed.toFixed(0)} s</p>
+              {exported.timing && (
+                <p className="text-xs text-muted" data-testid="export-timing">Where the time went: drawing {exported.timing.drawSec.toFixed(0)} s · reading clips {exported.timing.readSec.toFixed(0)} s · capturing {exported.timing.captureSec.toFixed(0)} s · encoding {exported.timing.encodeSec.toFixed(0)} s</p>
+              )}
               {exported.notes.map((n) => <p key={n} className="text-xs text-accent2">{n}</p>)}
               <Button kind="primary" className="w-full" onClick={shareExport}>Save / Share video</Button>
             </div>
