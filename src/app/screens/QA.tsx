@@ -23,7 +23,7 @@ import { href } from "../router";
  */
 let worstPair = "";
 let frameProbe = "";
-interface QaResult { template: string; checks: { n: number; ok: boolean; what: string }[]; seconds: number; exportSec: number; sheet: string; mp4: Blob }
+interface QaResult { template: string; checks: { n: number; ok: boolean; what: string }[]; seconds: number; exportSec: number; timing: string; sheet: string; mp4: Blob }
 
 const IMPACT = new Set(["velocity", "flash", "cinematicZoom", "zoomPunch", "glitch", "filmBurn", "splitReveal", "spin", "whipPan"]);
 
@@ -207,13 +207,14 @@ async function check(projectId: string, templateId: string, seconds: number): Pr
     }
     g.fillStyle = "#eef0ff"; g.font = "700 16px Manrope, sans-serif"; g.fillText(`${t.name} · exported ${W}×${H} · ${v.duration.toFixed(2)}s`, 8, ch * 2 + 20);
     add(9, true, "contact sheet and MP4 saved for review (impressive / professional is judged by a person)");
-    return { template: t.name, checks, seconds, exportSec: r.elapsed, sheet: sheet.toDataURL("image/jpeg", 0.85), mp4: r.file };
+    const tm = r.timing; const timing = tm ? `read ${tm.readSec.toFixed(0)}s, draw ${tm.drawSec.toFixed(0)}s, capture ${tm.captureSec.toFixed(0)}s, encode ${tm.encodeSec.toFixed(0)}s` : "";
+    return { template: t.name, checks, seconds, exportSec: r.elapsed, timing, sheet: sheet.toDataURL("image/jpeg", 0.85), mp4: r.file };
   } finally {
     src.dispose(); comp.destroy(); URL.revokeObjectURL(url);
   }
 }
 
-declare global { interface Window { __qa?: { run: (templateId: string, seconds?: number) => Promise<string>; sheet: () => string; worst: () => string; mp4: () => Promise<string>; makeClip: (n: number, seconds?: number) => Promise<string> } } }
+declare global { interface Window { __qa?: { run: (templateId: string, seconds?: number) => Promise<string>; sheet: () => string; worst: () => string; mp4: () => Promise<string>; makeClip: (n: number, seconds?: number) => Promise<string>; perf: (templateId: string, seconds?: number) => Promise<string> } } }
 
 export function QA({ id }: { id: string }) {
   const [log, setLog] = useState<string[]>([]);
@@ -223,9 +224,39 @@ export function QA({ id }: { id: string }) {
       async run(templateId, seconds = 15) {
         const res = await check(id, templateId, seconds);
         last = res;
-        const line = `${res.checks.every((c) => c.ok) ? "PASS" : "FAIL"} ${res.template} (export ${res.exportSec.toFixed(0)}s) | ` + res.checks.map((c) => `${c.ok ? "✓" : "✗"}${c.n} ${c.what}`).join(" | ");
+        const line = `${res.checks.every((c) => c.ok) ? "PASS" : "FAIL"} ${res.template} (export ${res.exportSec.toFixed(0)}s${res.timing ? ": " + res.timing : ""}) | ` + res.checks.map((c) => `${c.ok ? "✓" : "✗"}${c.n} ${c.what}`).join(" | ");
         setLog((l) => [...l, line]);
         return line;
+      },
+      // drawing cost per part of the edit: the same 48 frames at 720p with one part removed at a time
+      async perf(templateId: string, seconds = 15) {
+        const project = await store.getProject(id);
+        const media = await store.listMedia(id);
+        const { project: p } = await generateEdit(project!, media, { templateId, seed: 1, pins: {}, includeAll: false, title: "Summer Story", outro: "See you soon", durationMs: seconds * 1000 });
+        const tl = p.timeline, W = 720, H = 1280;
+        const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
+        const comp = new Compositor(canvas, W, H);
+        const src = new BlobMediaSource(assetBlobFor(media), 1280);
+        const dur = timelineDurationMs(tl);
+        const variant = (f: (t: Timeline) => void) => { const t = structuredClone(tl); f(t); return t; };
+        const variants: [string, Timeline][] = [
+          ["full", tl],
+          ["no clip effects (grade kept)", variant((t) => t.tracks[0].clips.forEach((c) => { c.effects = c.effects.filter((e) => e.type === "grade"); }))],
+          ["no transitions", variant((t) => { t.transitions = []; })],
+          ["no text", variant((t) => { t.tracks = t.tracks.filter((x) => x.kind !== "text"); })],
+          ["no overlays", variant((t) => { t.tracks = t.tracks.filter((x) => x.kind !== "overlay"); })],
+          ["bare (grade only)", variant((t) => { t.transitions = []; t.tracks = [t.tracks[0]]; t.tracks[0].clips.forEach((c) => { c.effects = c.effects.filter((e) => e.type === "grade"); }); })],
+        ];
+        const out: string[] = [];
+        try {
+          for (const [name, t] of variants) {
+            await comp.render(t, 0, src, true); comp.finish(); // warm up (decode, fonts, shaders)
+            let ms = 0;
+            for (let i = 0; i < 48; i++) { const at = Math.round((dur * (i + 0.5)) / 48); await comp.render(t, at, src, true); const a = performance.now(); comp.finish(); ms += performance.now() - a; }
+            out.push(`${name}: ${(ms / 48).toFixed(0)} ms/frame GPU`);
+          }
+        } finally { src.dispose(); comp.destroy(); }
+        return out.join(" | ");
       },
       sheet: () => last?.sheet.split(",")[1] ?? "",
       worst: () => worstPair.split(",")[1] ?? "",

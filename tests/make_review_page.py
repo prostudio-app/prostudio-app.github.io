@@ -9,7 +9,7 @@ NAMES = {1: "Several transitions", 2: "Visibly different, never repeated", 3: "E
          5: "Chosen length", 6: "Cuts on the beat", 7: "Music drops get impact cuts", 8: "Export matches preview", 9: "Saved for review"}
 rows = []
 for line in log.read_text().splitlines():
-    m = re.match(r"quality (fx-[a-z-]+): (PASS|FAIL) (.+?) \(export (\d+)s\) \| (.*)$", line)
+    m = re.match(r"quality (fx-[a-z-]+): (PASS|FAIL) (.+?) \(export (\d+)s[^)]*\) \| (.*)$", line)
     if not m:
         continue
     tid, verdict, name, secs, rest = m.groups()

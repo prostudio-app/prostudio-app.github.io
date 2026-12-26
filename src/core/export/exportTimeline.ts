@@ -3,7 +3,7 @@
  * preview (so the file matches what the user watched), encoded with WebCodecs through Mediabunny,
  * and the soundtrack is mixed offline and encoded alongside.
  */
-import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, QUALITY_VERY_HIGH, canEncodeAudio, canEncodeVideo } from "mediabunny";
+import { AudioBufferSource, BufferTarget, Mp4OutputFormat, Output, QUALITY_HIGH, QUALITY_VERY_HIGH, VideoSample, VideoSampleSource, canEncodeAudio, canEncodeVideo } from "mediabunny";
 import type { Timeline } from "../schema/timeline";
 import { timelineDurationMs } from "../schema/timeline";
 import { Compositor } from "../render/compositor";
@@ -19,7 +19,10 @@ export interface ExportOptions {
   onProgress?: (p: number) => void;
   signal?: AbortSignal;
 }
-export interface ExportResult { file: File; width: number; height: number; fps: number; codec: string; frames: number; seconds: number; elapsed: number; audio: boolean; notes: string[] }
+export interface ExportResult { file: File; width: number; height: number; fps: number; codec: string; frames: number; seconds: number; elapsed: number; audio: boolean; notes: string[];
+  /** where the time went: reading frames, drawing them, encoding them (seconds) */
+  timing?: { readSec: number; drawSec: number; captureSec: number; encodeSec: number };
+}
 
 const SHORT_EDGE: Record<ExportQuality, number> = { "720p": 720, "1080p": 1080, "2K": 1440, "4K": 2160 };
 
@@ -53,9 +56,17 @@ export async function exportTimeline(tl: Timeline, assets: (id: string) => Promi
 
   const canvas = new OffscreenCanvas(size.width, size.height);
   const comp = new Compositor(canvas, size.width, size.height);
-  const media = new BlobMediaSource(assets, Math.max(size.width, size.height));
+  const blobMedia = new BlobMediaSource(assets, Math.max(size.width, size.height));
+  // time spent reading frames (decode + resize), kept apart from drawing and encoding
+  const timing = { read: 0, draw: 0, capture: 0, encode: 0 };
+  const media: typeof blobMedia = Object.assign(Object.create(Object.getPrototypeOf(blobMedia)), blobMedia, {
+    frame: async (...a: Parameters<typeof blobMedia.frame>) => { const t = performance.now(); try { return await blobMedia.frame(...a); } finally { timing.read += performance.now() - t; } },
+    mask: blobMedia.mask ? (...a: Parameters<NonNullable<typeof blobMedia.mask>>) => blobMedia.mask!(...a) : undefined,
+    dispose: () => blobMedia.dispose(),
+  });
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
-  const video = new CanvasSource(canvas, { codec, bitrate: quality === "4K" || quality === "2K" ? QUALITY_VERY_HIGH : QUALITY_HIGH, keyFrameInterval: 2 });
+  // frames are captured from the canvas here (not inside the library) so capture and encoding are timed apart
+  const video = new VideoSampleSource({ codec, bitrate: quality === "4K" || quality === "2K" ? QUALITY_VERY_HIGH : QUALITY_HIGH, keyFrameInterval: 2 });
   output.addVideoTrack(video, { frameRate: opts.fps });
   let audioSrc: AudioBufferSource | null = null;
   if (opts.audio) {
@@ -75,8 +86,16 @@ export async function exportTimeline(tl: Timeline, assets: (id: string) => Promi
     for (let n = 0; n < frames; n++) {
       if (opts.signal?.aborted) throw new DOMException("Export cancelled", "AbortError");
       const ms = (n * 1000) / opts.fps;
+      const r0 = performance.now(), read0 = timing.read;
       await comp.render(tl, ms, media, true);
-      await video.add(n / opts.fps, 1 / opts.fps);
+      comp.finish(); // the GPU work is due before capture anyway; finishing here bills it to drawing
+      const r1 = performance.now();
+      timing.draw += r1 - r0 - (timing.read - read0);
+      const sample = new VideoSample(new VideoFrame(canvas, { timestamp: Math.round((n * 1e6) / opts.fps), duration: Math.round(1e6 / opts.fps) }));
+      const r2 = performance.now();
+      timing.capture += r2 - r1;
+      try { await video.add(sample); } finally { sample.close(); }
+      timing.encode += performance.now() - r2;
       if (n % 5 === 0) opts.onProgress?.(n / frames);
     }
     await output.finalize();
@@ -89,5 +108,6 @@ export async function exportTimeline(tl: Timeline, assets: (id: string) => Promi
   }
   opts.onProgress?.(1);
   const file = new File([output.target.buffer!], `${name.replace(/[^\w\- ]+/g, "").trim() || "pro-studio"}.mp4`, { type: "video/mp4" });
-  return { file, ...size, fps: opts.fps, codec, frames, seconds: durationMs / 1000, elapsed: (performance.now() - t0) / 1000, audio: !!audioSrc, notes };
+  return { file, ...size, fps: opts.fps, codec, frames, seconds: durationMs / 1000, elapsed: (performance.now() - t0) / 1000, audio: !!audioSrc, notes,
+    timing: { readSec: timing.read / 1000, drawSec: timing.draw / 1000, captureSec: timing.capture / 1000, encodeSec: timing.encode / 1000 } };
 }

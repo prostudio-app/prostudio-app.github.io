@@ -401,6 +401,7 @@ export class Compositor {
   private gl: WebGL2RenderingContext;
   private progs: { clip: WebGLProgram; trans: WebGLProgram; final: WebGLProgram; over: WebGLProgram };
   private overTex: WebGLTexture | null = null;
+  private overUploaded: TexImageSource | null = null;
   private targets: Target[];
   private mediaTex: [WebGLTexture, WebGLTexture];
   private maskTex: [WebGLTexture, WebGLTexture];
@@ -535,13 +536,25 @@ export class Compositor {
     });
   }
 
+  /** what each media slot holds now: a photo's pixels never change, so the same bitmap isn't re-sent */
+  private uploaded: [TexImageSource | null, TexImageSource | null] = [null, null];
+
   private upload(slot: 0 | 1, image: TexImageSource) {
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.mediaTex[slot]);
+    // video frames come from a small pool of reused canvases (same object, new pixels): always upload
+    // those; an ImageBitmap (photo) already in this slot is skipped (8 MB per 1080p frame saved)
+    const still = typeof ImageBitmap !== "undefined" && image instanceof ImageBitmap;
+    if (still && this.uploaded[slot] === image) return;
+    this.uploaded[slot] = still ? image : null;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
   }
+
+  /** Wait until the GPU has finished the frame (export timing: otherwise drawing is billed to encoding). */
+  finish() { const gl = this.gl; gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.px1); } // a 1-pixel read waits for the frame
+  private px1 = new Uint8Array(4);
 
   /** Render the frame at `timeMs` into the canvas. */
   /** `strict` (export): a clip whose picture can't be read is an error instead of a black frame. */
@@ -609,7 +622,8 @@ export class Compositor {
       if (!f) { if (strict) throw new Error(`Couldn't read "${asset?.name ?? oc.assetId}".`); continue; }
       this.overTex ??= this.texture();
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.overTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, f.image);
+      const still = typeof ImageBitmap !== "undefined" && f.image instanceof ImageBitmap;
+      if (!(still && this.overUploaded === f.image)) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, f.image); this.overUploaded = still ? f.image : null; }
       const lc = Math.max(0, Math.min(1, (timeMs - oc.startMs) / oc.durationMs));
       const pose = poseAt(oc.keyframes, lc);
       const box = oc.box ?? { x: 0, y: 0, w: 1, h: 1 };
