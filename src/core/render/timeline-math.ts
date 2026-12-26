@@ -10,6 +10,9 @@ export const EASE: Record<Easing, (x: number) => number> = {
   easeIn: (x) => x * x * x,
   easeOut: (x) => 1 - Math.pow(1 - x, 3),
   easeInOut: (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2),
+  // camera moves that keep momentum through cuts (never fully stop at a clip's ends): 70 % linear,
+  // 30 % sine ease, so motion reads as filmed rather than keyframed
+  glide: (x) => 0.7 * x + 0.3 * (0.5 - 0.5 * Math.cos(Math.PI * x)),
   easeOutBack: (x) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); },
   easeInExpo: (x) => (x <= 0 ? 0 : Math.pow(2, 10 * x - 10)),
   easeOutExpo: (x) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x)),

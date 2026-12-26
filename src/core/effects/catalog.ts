@@ -67,6 +67,12 @@ export const EFFECTS: Record<string, EffectSpec> = Object.fromEntries(([
     look: { options: ["natural", "tealOrange", "warmFilm", "vivid", "crisp", "moody", "pastel", "mono"], default: "natural" },
     amount: { min: 0, max: 1, default: 1 },
   } },
+  // v3 motion feel and era looks
+  { name: "handheld", kind: "effect", label: "Handheld camera", params: { amount: { min: 0, max: 1, default: 0.5 } } },
+  { name: "beatPulse", kind: "effect", label: "Beat pulse", params: { amount: { min: 0, max: 1, default: 0.6 } } },
+  { name: "film", kind: "effect", label: "Film (Super 8 / 35 mm)", params: { amount: { min: 0, max: 1, default: 0.8 } } },
+  { name: "vhs", kind: "effect", label: "VHS / camcorder", params: { amount: { min: 0, max: 1, default: 0.8 } } },
+  { name: "holo", kind: "effect", label: "Hologram (future)", params: { amount: { min: 0, max: 1, default: 0.7 } } },
   // per-picture auto-enhance + mood filter (added by the engine from each picture's analysis)
   { name: "enhance", kind: "effect", label: "Auto enhance + mood filter", params: {
     exp: { min: -1, max: 1, default: 0 }, black: { min: 0, max: 0.3, default: 0 }, white: { min: 0.7, max: 1, default: 1 },

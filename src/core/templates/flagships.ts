@@ -12,7 +12,8 @@ const ramp = (low: number): SceneDef["speed"] => ({ ramp: [{ t: 0, v: 1 }, { t: 
 const fast = (v: number): SceneDef["speed"] => ({ ramp: [{ t: 0, v }, { t: 1, v }] });
 
 /** The brief's 13 template categories, in the order the explorer shows them. */
-export const FLAGSHIP_CATEGORIES = ["cinematic", "instagram reels", "travel", "birthday", "wedding", "family", "promotional", "business", "product ads", "corporate", "vlogs", "storytelling", "music videos"] as const;
+/** The brief's 13 template categories plus the four eras (v3), in the order the explorer shows them. */
+export const FLAGSHIP_CATEGORIES = ["cinematic", "instagram reels", "travel", "birthday", "wedding", "family", "promotional", "business", "product ads", "corporate", "vlogs", "storytelling", "music videos", "vintage", "retro", "modern", "futuristic"] as const;
 
 export const FLAGSHIPS: TemplateDef[] = [
   {
@@ -20,13 +21,13 @@ export const FLAGSHIPS: TemplateDef[] = [
     description: "A film opening with a lens flare, slow push-ins with 2.5D depth, a slow-motion hero with a freeze, and a fade to the title card.",
     categories: ["cinematic", "storytelling"], bpm: 84, aspects: ["16:9", "9:16"], typography: "Cinematic serif titles", musicStyle: "Slow orchestral pulse",
     grade: fx("grade", { look: "tealOrange", amount: 0.95 }),
-    globalEffects: [fx("letterbox", { ratio: 2.39 }), fx("filmGrain", { amount: 0.16 }), fx("vignette", { amount: 0.35 })],
+    globalEffects: [fx("handheld", { amount: 0.35 }), fx("letterbox", { ratio: 2.39 }), fx("filmGrain", { amount: 0.08 }), fx("vignette", { amount: 0.35 })],
     imageEffects: [fx("parallax3d", { depth: 0.55 }), fx("depthFog", { amount: 0.25 })],
     transitionPalette: { calm: ["crossDissolve", "blurDissolve", "matchCut", "lightLeak"], impact: ["cinematicZoom", "filmBurn", "flash"] },
     scenes: [
       { id: "open", role: "opener", beats: 8, want: { kind: "any", motion: "low", quality: "best" }, motion: "pushIn",
         effects: [fx("lensFlare", { amount: 0.55, hue: 32 }), fx("glow", { amount: 0.3 })], text: { slot: "title", animation: "cinematicTitle", style: "cinematic" } },
-      { id: "build", role: "build", beats: 4, repeat: [2, 6], want: { kind: "any" }, motion: "follow", effects: [fx("motionBlur", { amount: 0.35 })] },
+      { id: "build", role: "build", beats: 4, repeat: [2, 6], want: { kind: "any" }, motion: "follow" },
       { id: "hero", role: "hero", beats: 8, want: { kind: "video", motion: "high", subject: "face", quality: "best" }, motion: "pushIn", speed: ramp(0.35),
         effects: [fx("glow", { amount: 0.25 })], overlay: { type: "dust", amount: 0.35 } },
       { id: "montage", role: "montage", beats: 2, repeat: [2, 8], want: { kind: "any" }, motion: "drift" },
@@ -41,7 +42,7 @@ export const FLAGSHIPS: TemplateDef[] = [
     description: "A hook in the first second, cuts on every beat, velocity ramps, glitches and flashes on the drops, with kinetic word-by-word captions.",
     categories: ["instagram reels", "music videos"], bpm: 128, aspects: ["9:16"], typography: "Kinetic impact captions", musicStyle: "Punchy electronic",
     grade: fx("grade", { look: "vivid", amount: 1 }),
-    globalEffects: [fx("vignette", { amount: 0.25 })],
+    globalEffects: [fx("beatPulse", { amount: 0.6 }), fx("handheld", { amount: 0.2 }), fx("vignette", { amount: 0.25 })],
     transitionPalette: { calm: ["swipe", "zoomPunch", "whipPan", "slide"], impact: ["velocity", "glitch", "flash", "cinematicZoom"] },
     scenes: [
       { id: "hook", role: "opener", beats: 2, want: { kind: "video", motion: "high", quality: "best" }, motion: "punchZoom",
@@ -59,13 +60,14 @@ export const FLAGSHIPS: TemplateDef[] = [
     description: "Pans across the view, swipes that follow the camera, light leaks, chapter titles for each stop and a sunlit bokeh ending.",
     categories: ["travel", "vlogs"], bpm: 104, aspects: ["9:16", "16:9"], typography: "Bold travel titles with chapters", musicStyle: "Upbeat acoustic",
     grade: fx("grade", { look: "vivid", amount: 0.85 }),
+    globalEffects: [fx("handheld", { amount: 0.35 })],
     imageEffects: [fx("parallax3d", { depth: 0.65 })],
     transitionPalette: { calm: ["swipe", "slide", "lightLeak", "cube3d"], impact: ["whipPan", "cinematicZoom", "velocity"] },
     scenes: [
       { id: "open", role: "opener", beats: 8, want: { kind: "any", quality: "best" }, motion: "tiltUp", effects: [fx("lightLeakOverlay", { hue: 30, amount: 0.25 })],
         text: { slot: "title", animation: "skate", style: "headline" } },
       { id: "stop", role: "build", beats: 4, repeat: [2, 6], want: { kind: "any" }, motion: "follow", text: { slot: "chapter", animation: "blockReveal", style: "caption", layout: "lowerThird" } },
-      { id: "flow", role: "montage", beats: 2, repeat: [2, 8], want: { kind: "any" }, motion: "follow", effects: [fx("motionBlur", { amount: 0.3 })] },
+      { id: "flow", role: "montage", beats: 2, repeat: [2, 8], want: { kind: "any" }, motion: "follow" },
       { id: "view", role: "hero", beats: 8, want: { kind: "any", motion: "low", quality: "best" }, motion: "pullOut", speed: ramp(0.5), effects: [fx("glow", { amount: 0.2 })] },
       { id: "close", role: "closer", beats: 8, want: { kind: "any", quality: "best" }, motion: "drift", overlay: { type: "bokeh", amount: 0.5 },
         text: { slot: "outro", animation: "handwritten", style: "handwritten" } },
@@ -76,6 +78,7 @@ export const FLAGSHIPS: TemplateDef[] = [
     description: "Confetti bursts, bouncy letter animations, spins and zoom punches on the beat, sticker captions and a sparkling finale.",
     categories: ["birthday", "family"], bpm: 120, aspects: ["9:16", "1:1"], typography: "Bouncy sticker letters", musicStyle: "Happy pop",
     grade: fx("grade", { look: "vivid", amount: 0.9 }),
+    globalEffects: [fx("beatPulse", { amount: 0.6 }), fx("handheld", { amount: 0.2 })],
     imageEffects: [fx("subjectShadow", { amount: 0.45 }), fx("parallax3d", { depth: 0.45 })],
     transitionPalette: { calm: ["slide", "circleReveal", "swipe", "zoomPunch"], impact: ["spin", "flash", "splitReveal"] },
     scenes: [
@@ -94,7 +97,7 @@ export const FLAGSHIPS: TemplateDef[] = [
     description: "Soft dissolves, slow drifts, a slow-motion first look, glowing bokeh, script titles and a warm film finish.",
     categories: ["wedding", "storytelling"], bpm: 72, aspects: ["16:9", "9:16"], typography: "Elegant script", musicStyle: "Gentle piano",
     grade: fx("grade", { look: "warmFilm", amount: 0.85 }),
-    globalEffects: [fx("filmGrain", { amount: 0.12 }), fx("vignette", { amount: 0.3 })],
+    globalEffects: [fx("handheld", { amount: 0.35 }), fx("filmGrain", { amount: 0.06 }), fx("vignette", { amount: 0.3 })],
     imageEffects: [fx("parallax3d", { depth: 0.4 }), fx("bgBlur", { amount: 0.35 })],
     transitionPalette: { calm: ["crossDissolve", "blurDissolve", "lightLeak", "matchCut"], impact: ["cinematicZoom", "filmBurn"] },
     scenes: [
@@ -112,7 +115,7 @@ export const FLAGSHIPS: TemplateDef[] = [
     description: "A vintage home-movie look with dust and scratches, scrapbook captions, gentle cube turns and a warm memory ending.",
     categories: ["family", "storytelling", "vlogs"], bpm: 96, aspects: ["9:16", "4:5"], typography: "Scrapbook handwriting", musicStyle: "Warm folk",
     grade: fx("grade", { look: "warmFilm", amount: 0.9 }),
-    globalEffects: [fx("vintage", { amount: 0.55 }), fx("filmGrain", { amount: 0.2 })],
+    globalEffects: [fx("handheld", { amount: 0.35 }), fx("vintage", { amount: 0.55 }), fx("filmGrain", { amount: 0.1 })],
     imageEffects: [fx("subjectShadow", { amount: 0.4 })],
     transitionPalette: { calm: ["crossDissolve", "cube3d", "slide", "dipToBlack"], impact: ["filmBurn", "lightLeak"] },
     scenes: [
@@ -129,6 +132,7 @@ export const FLAGSHIPS: TemplateDef[] = [
     description: "Promotional energy: zoom-through intro, split-screen reveals, bold callouts and a lower-third call to action on the beat.",
     categories: ["promotional", "product ads"], bpm: 124, aspects: ["9:16", "1:1", "4:5"], typography: "Bold callouts and CTA", musicStyle: "Driving house",
     grade: fx("grade", { look: "crisp", amount: 1 }),
+    globalEffects: [fx("beatPulse", { amount: 0.6 }), fx("handheld", { amount: 0.2 })],
     imageEffects: [fx("subjectShadow", { amount: 0.55 }), fx("bgBlur", { amount: 0.45 })],
     transitionPalette: { calm: ["swipe", "slide", "maskWipe", "zoomPunch"], impact: ["splitReveal", "flash", "velocity", "cinematicZoom"] },
     scenes: [
@@ -145,7 +149,7 @@ export const FLAGSHIPS: TemplateDef[] = [
     description: "Clean business story: precise slides and mask wipes, lower thirds for each point, crisp grade and a confident logo-style ending.",
     categories: ["business", "corporate"], bpm: 100, aspects: ["16:9", "1:1"], typography: "Clean tech sans with lower thirds", musicStyle: "Corporate pulse",
     grade: fx("grade", { look: "crisp", amount: 0.9 }),
-    globalEffects: [fx("vignette", { amount: 0.2 })],
+    globalEffects: [fx("handheld", { amount: 0.35 }), fx("vignette", { amount: 0.2 })],
     imageEffects: [fx("parallax3d", { depth: 0.35 })],
     transitionPalette: { calm: ["maskWipe", "slide", "crossDissolve", "swipe"], impact: ["cinematicZoom", "splitReveal"] },
     scenes: [
@@ -162,6 +166,7 @@ export const FLAGSHIPS: TemplateDef[] = [
     description: "Studio product reveal: subject cut-out with shadow and depth, 3D swings, glow and flare highlights, callouts for each detail.",
     categories: ["product ads", "promotional", "business"], bpm: 112, aspects: ["9:16", "1:1", "4:5"], typography: "Neon highlights and callouts", musicStyle: "Sleek synth",
     grade: fx("grade", { look: "moody", amount: 0.85 }),
+    globalEffects: [fx("handheld", { amount: 0.35 })],
     imageEffects: [fx("parallax3d", { depth: 0.7 }), fx("subjectShadow", { amount: 0.6 }), fx("depthFog", { amount: 0.35 })],
     transitionPalette: { calm: ["matchCut", "cube3d", "slide", "blurDissolve"], impact: ["cinematicZoom", "glitch", "velocity"] },
     scenes: [
@@ -178,7 +183,7 @@ export const FLAGSHIPS: TemplateDef[] = [
     description: "Corporate event recap: cinematic opener, speaker moments with background blur, stat callouts and a calm wrap-up.",
     categories: ["corporate", "business"], bpm: 96, aspects: ["16:9"], typography: "Corporate headline and stats", musicStyle: "Inspiring ambient",
     grade: fx("grade", { look: "natural", amount: 1 }),
-    globalEffects: [fx("letterbox", { ratio: 2.0 })],
+    globalEffects: [fx("handheld", { amount: 0.35 }), fx("letterbox", { ratio: 2.0 })],
     transitionPalette: { calm: ["crossDissolve", "slide", "maskWipe", "matchCut"], impact: ["dipToBlack", "cinematicZoom", "lightLeak"] },
     scenes: [
       { id: "open", role: "opener", beats: 8, want: { kind: "any", motion: "low", quality: "best" }, motion: "pushIn", effects: [fx("depthFog", { amount: 0.3 }), fx("glow", { amount: 0.25 })], overlay: { type: "lightSweep", amount: 0.4 },
@@ -195,6 +200,7 @@ export const FLAGSHIPS: TemplateDef[] = [
     description: "Vlog pacing: quick jump cuts, speed-ups, typewriter time stamps, a freeze-frame reaction and a cosy sign-off.",
     categories: ["vlogs", "instagram reels"], bpm: 110, aspects: ["9:16"], typography: "Typewriter timestamps", musicStyle: "Lo-fi beat",
     grade: fx("grade", { look: "pastel", amount: 0.8 }),
+    globalEffects: [fx("beatPulse", { amount: 0.6 }), fx("handheld", { amount: 0.2 })],
     imageEffects: [fx("parallax3d", { depth: 0.45 })],
     transitionPalette: { calm: ["cut", "swipe", "slide", "zoomPunch"], impact: ["whipPan", "velocity", "flash"] },
     scenes: [
@@ -210,7 +216,7 @@ export const FLAGSHIPS: TemplateDef[] = [
     description: "Storytelling in chapters: dip-to-black chapter cards, slow reveals, depth parallax on photos and a reflective ending.",
     categories: ["storytelling", "cinematic", "family"], bpm: 78, aspects: ["16:9", "9:16"], typography: "Serif chapter cards", musicStyle: "Emotional strings",
     grade: fx("grade", { look: "moody", amount: 0.8 }),
-    globalEffects: [fx("filmGrain", { amount: 0.18 })],
+    globalEffects: [fx("handheld", { amount: 0.35 }), fx("filmGrain", { amount: 0.09 })],
     imageEffects: [fx("parallax3d", { depth: 0.6 }), fx("depthFog", { amount: 0.4 })],
     transitionPalette: { calm: ["dipToBlack", "crossDissolve", "blurDissolve", "matchCut"], impact: ["filmBurn", "cinematicZoom"] },
     scenes: [
@@ -227,7 +233,7 @@ export const FLAGSHIPS: TemplateDef[] = [
     description: "Music-video energy: neon titles, glitch and RGB split on the drops, spins, velocity ramps, particles and a strobe finale.",
     categories: ["music videos", "instagram reels"], bpm: 132, aspects: ["9:16", "16:9"], typography: "Neon glow and glitch", musicStyle: "Synthwave",
     grade: fx("grade", { look: "moody", amount: 1 }),
-    globalEffects: [fx("vignette", { amount: 0.4 })],
+    globalEffects: [fx("beatPulse", { amount: 0.6 }), fx("handheld", { amount: 0.2 }), fx("vignette", { amount: 0.4 })],
     transitionPalette: { calm: ["zoomPunch", "swipe", "spin", "cube3d"], impact: ["glitch", "velocity", "flash", "splitReveal"] },
     scenes: [
       { id: "intro", role: "opener", beats: 4, want: { kind: "video", motion: "high", quality: "best" }, motion: "spinIn", effects: [fx("glow", { amount: 0.45 }), fx("rgbSplit", { amount: 0.3 })],
@@ -237,6 +243,68 @@ export const FLAGSHIPS: TemplateDef[] = [
         effects: [fx("rgbSplit", { amount: 0.4 }), fx("glow", { amount: 0.4 })], overlay: { type: "particles", amount: 0.7 }, text: { slot: "caption", animation: "glitchText", style: "neonPink", layout: "caption" } },
       { id: "flow", role: "montage", beats: 2, repeat: [2, 8], want: { kind: "any" }, motion: "swing3d", effects: [fx("glow", { amount: 0.3 })] },
       { id: "outro", role: "closer", beats: 4, want: { kind: "any", quality: "best" }, motion: "pullOut", overlay: { type: "lensFlare", amount: 0.5 }, text: { slot: "outro", animation: "pulse", style: "neonCity" } },
+    ],
+  },
+  // ---- v3 eras: vintage film, retro tape (1980s-2000s), modern clean, futuristic ----
+  {
+    id: "fx-super8", version: 3, tier: "flagship", name: "Super 8 Summer", accent: "#e9a15b",
+    description: "Home movies on Super 8: warm faded film, highlights that glow, grain in the shadows, a frame that gently wanders, and dissolves like a real projector.",
+    categories: ["vintage", "family", "travel"], bpm: 92, aspects: ["4:5", "9:16", "1:1"], typography: "Handwritten and typewriter", musicStyle: "Warm acoustic",
+    grade: fx("grade", { look: "warmFilm", amount: 0.7 }), enhanceStrength: 0.7,
+    globalEffects: [fx("film", { amount: 0.9 }), fx("handheld", { amount: 0.6 })],
+    transitionPalette: { calm: ["crossDissolve", "dipToBlack", "lightLeak", "blurDissolve"], impact: ["filmBurn", "flash"] },
+    scenes: [
+      { id: "open", role: "opener", beats: 8, want: { kind: "any", quality: "best" }, motion: "pushIn", overlay: { type: "dust", amount: 0.45 }, text: { slot: "title", animation: "handwritten", style: "handwritten" } },
+      { id: "days", role: "build", beats: 4, repeat: [2, 7], want: { kind: "any" }, motion: "follow", text: { slot: "chapter", animation: "textTypewriter", style: "techMono", layout: "lowerThird" } },
+      { id: "best", role: "hero", beats: 8, want: { kind: "any", subject: "face", quality: "best" }, motion: "pushIn", speed: ramp(0.55) },
+      { id: "reel", role: "montage", beats: 2, repeat: [2, 8], want: { kind: "any" }, motion: "drift" },
+      { id: "close", role: "closer", beats: 8, want: { kind: "any", quality: "best" }, motion: "pullOut", overlay: { type: "dust", amount: 0.4 }, text: { slot: "outro", animation: "fade", style: "handwritten" } },
+    ],
+  },
+  {
+    id: "fx-tape-days", version: 3, tier: "flagship", name: "Tape Days", accent: "#4cc9f0",
+    description: "A camcorder tape from the 80s to the 2000s: colour that smears, soft scanlines, a tracking band drifting by, handheld shake and a PLAY stamp.",
+    categories: ["retro", "family", "vlogs"], bpm: 104, aspects: ["4:5", "16:9", "9:16"], typography: "On-screen camcorder text", musicStyle: "Lo-fi synth",
+    grade: fx("grade", { look: "vivid", amount: 0.35 }), enhanceStrength: 0.6,
+    globalEffects: [fx("vhs", { amount: 0.85 }), fx("handheld", { amount: 0.9 })],
+    transitionPalette: { calm: ["cut", "slide", "glitch", "dipToBlack"], impact: ["glitch", "flash"] },
+    scenes: [
+      { id: "open", role: "opener", beats: 4, want: { kind: "any", quality: "best" }, motion: "none", text: { slot: "title", animation: "textTypewriter", style: "techMono", layout: "social", sub: "PLAY ▶" } },
+      { id: "tape", role: "build", beats: 4, repeat: [2, 8], want: { kind: "any" }, motion: "follow", text: { slot: "caption", animation: "textTypewriter", style: "techMono", layout: "caption" } },
+      { id: "moment", role: "hero", beats: 6, want: { kind: "video", subject: "face", quality: "best" }, motion: "pushIn" },
+      { id: "flick", role: "burst", beats: 1, repeat: [2, 6], want: { kind: "any" }, motion: "shakeHit" },
+      { id: "close", role: "closer", beats: 6, want: { kind: "any", quality: "best" }, motion: "pullOut", text: { slot: "outro", animation: "textTypewriter", style: "techMono", layout: "caption" } },
+    ],
+  },
+  {
+    id: "fx-clean-cut", version: 3, tier: "flagship", name: "Clean Cut", accent: "#f8f9fa",
+    description: "Today's clean edit: crisp pictures, cuts and punch-ins on every beat, one speed ramp on the drop, smooth swipes and bold minimal titles. No clutter.",
+    categories: ["modern", "instagram reels", "promotional"], bpm: 120, aspects: ["9:16", "4:5", "1:1"], typography: "Bold minimal sans", musicStyle: "Modern pop",
+    grade: fx("grade", { look: "crisp", amount: 0.8 }),
+    globalEffects: [fx("beatPulse", { amount: 0.55 }), fx("handheld", { amount: 0.15 })],
+    transitionPalette: { calm: ["cut", "swipe", "slide", "zoomPunch"], impact: ["velocity", "whipPan", "cinematicZoom"] },
+    scenes: [
+      { id: "hook", role: "opener", beats: 4, want: { kind: "any", quality: "best" }, motion: "punchZoom", overlay: { type: "lightSweep", amount: 0.35 }, text: { slot: "title", animation: "stomp", style: "headline" } },
+      { id: "flow", role: "build", beats: 2, repeat: [3, 10], want: { kind: "any" }, motion: "follow" },
+      { id: "drop", role: "hero", beats: 4, want: { kind: "video", motion: "high", quality: "best" }, motion: "pushInFast", speed: ramp(0.45) },
+      { id: "quick", role: "burst", beats: 1, repeat: [2, 8], want: { kind: "any" }, motion: "punchZoom" },
+      { id: "end", role: "closer", beats: 4, want: { kind: "any", quality: "best" }, motion: "pullOut", text: { slot: "outro", animation: "ascend", style: "headline" } },
+    ],
+  },
+  {
+    id: "fx-hologram", version: 3, tier: "flagship", name: "Hologram 2050", accent: "#7df9ff",
+    description: "A look from the future: holographic edges, a faint scan grid, light sweeping across glass, cool highlights, zoom-through transitions and clean futuristic type.",
+    categories: ["futuristic", "music videos", "product ads"], bpm: 124, aspects: ["9:16", "16:9"], typography: "Futuristic display (Orbitron)", musicStyle: "Future synth",
+    grade: fx("grade", { look: "crisp", amount: 0.7 }),
+    globalEffects: [fx("holo", { amount: 0.7 }), fx("beatPulse", { amount: 0.4 }), fx("handheld", { amount: 0.15 })],
+    imageEffects: [fx("parallax3d", { depth: 0.6 }), fx("glow", { amount: 0.25 })],
+    transitionPalette: { calm: ["matchCut", "swipe", "cube3d", "blurDissolve"], impact: ["cinematicZoom", "velocity", "glitch"] },
+    scenes: [
+      { id: "boot", role: "opener", beats: 4, want: { kind: "any", quality: "best" }, motion: "pushIn", overlay: { type: "lightSweep", amount: 0.5 }, text: { slot: "title", animation: "blockReveal", style: "neonCity" } },
+      { id: "scan", role: "build", beats: 2, repeat: [3, 8], want: { kind: "any" }, motion: "swing3d", text: { slot: "caption", animation: "letterRise", style: "neonCity", layout: "lowerThird" } },
+      { id: "core", role: "hero", beats: 6, want: { kind: "any", quality: "best" }, motion: "pushInFast", speed: ramp(0.5), overlay: { type: "particles", amount: 0.4 } },
+      { id: "pulse", role: "burst", beats: 1, repeat: [2, 8], want: { kind: "any" }, motion: "punchZoom" },
+      { id: "out", role: "closer", beats: 6, want: { kind: "any", quality: "best" }, motion: "pullOut", text: { slot: "outro", animation: "zoomOut", style: "neonCity" } },
     ],
   },
 ];

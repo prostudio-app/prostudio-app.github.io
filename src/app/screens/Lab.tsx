@@ -90,6 +90,7 @@ export function Lab() {
           : e.name === "enhance" ? withDefaults("enhance", { exp: 0.4, vib: 0.3, lift: 0.05, mood: "golden", moodAmt: 0.8 }) // a typical dark-photo fix
             : withDefaults(e.name);
         tl.tracks[0].clips = [clip("c1", "a", 0, 2000, [{ type: e.name, params }])];
+        if (e.name === "beatPulse") tl.music = { assetId: "beat", inMs: 0, gainDb: 0, beatsMs: [850] }; // a beat just before the frame
         await comp.render(tl, 900, media); check();
         const f = snap();
         // freeze shows its effect over time: compare a frame after the freeze point with one before

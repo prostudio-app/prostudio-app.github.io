@@ -50,6 +50,8 @@ export interface AdaptOptions {
   chapters?: string[];
   /** keep the user's media order through the middle of the edit (opener, hero and closer still pick the best) */
   keepOrder?: boolean;
+  /** v3: an era look over the whole edit, replacing the template's own era effects */
+  era?: Era;
 }
 
 /** What the engine decided for one scene, for the storyboard and for tests. */
@@ -309,7 +311,12 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
   const main = tl.tracks[0];
   const plan: ScenePlan[] = [];
   const windowsUsed = new Map<string, Set<number>>();
-  const shared: EffectRef[] = [{ type: t.grade.type, params: withDefaults(t.grade.type, t.grade.params) }, ...(t.globalEffects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) }))];
+  const eraFx = opts.era ? ERA_LOOKS[opts.era] : null;
+  // an era look replaces the template's own era and camera-feel effects
+  const keepGlobal = (t.globalEffects ?? []).filter((e) => !eraFx || !ERA_EFFECTS.has(e.type));
+  const shared: EffectRef[] = [{ type: t.grade.type, params: withDefaults(t.grade.type, t.grade.params) }, ...keepGlobal.map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) })),
+    ...(eraFx?.effects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) }))];
+  const enhanceStrength = (t.enhanceStrength ?? 1) * (eraFx?.enhance ?? 1);
   let flip = false;
   const usedTransitions: string[] = [];
   // cuts that land on (or within a beat of) a drop in the music
@@ -350,7 +357,7 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
       effects: [...shared, ...(ins.def.effects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) })),
         ...(m.kind === "image" ? (t.imageEffects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) })) : []),
         // auto-enhance + a filter matched to the picture's mood (from its analysis), under the template's grade
-        ...(m.analysis?.tone ? [enhanceEffect(m.analysis.tone, m.analysis.mood ?? moodOf(m.analysis.tone, m.analysis.category, m.analysis.faces.count), t.enhanceStrength ?? 1)] : [])],
+        ...(m.analysis?.tone ? [enhanceEffect(m.analysis.tone, m.analysis.mood ?? moodOf(m.analysis.tone, m.analysis.category, m.analysis.faces.count), enhanceStrength)] : [])],
       sceneId: ins.instanceId,
     };
     main.clips.push(clip);
@@ -421,3 +428,14 @@ export function enhanceEffect(tone: Tone, mood: Mood, strength = 1): EffectRef {
   const r = (v: number) => Math.round(v * 1000) / 1000;
   return { type: "enhance", params: { exp: r(e.exp), black: r(e.black), white: r(e.white), wbR: r(e.wbR), wbG: r(e.wbG), wbB: r(e.wbB), vib: r(e.vib), lift: r(e.lift), moodAmt: r(e.moodAmt), mood } };
 }
+
+/** v3 era looks: vintage film, retro tape (1980s-2000s), modern clean, futuristic hologram. */
+export type Era = "vintage" | "retro" | "modern" | "futuristic";
+export const ERA_LABELS: Record<Era, string> = { vintage: "Vintage film", retro: "Retro tape (80s-2000s)", modern: "Modern clean", futuristic: "Futuristic" };
+const ERA_EFFECTS = new Set(["film", "vhs", "holo", "vintage", "handheld", "beatPulse"]);
+const ERA_LOOKS: Record<Era, { effects: EffectRef[]; enhance: number }> = {
+  vintage: { effects: [{ type: "film", params: { amount: 0.85 } }, { type: "handheld", params: { amount: 0.55 } }], enhance: 0.65 },
+  retro: { effects: [{ type: "vhs", params: { amount: 0.85 } }, { type: "handheld", params: { amount: 0.85 } }], enhance: 0.6 },
+  modern: { effects: [{ type: "beatPulse", params: { amount: 0.5 } }, { type: "handheld", params: { amount: 0.15 } }], enhance: 1 },
+  futuristic: { effects: [{ type: "holo", params: { amount: 0.65 } }, { type: "beatPulse", params: { amount: 0.35 } }, { type: "handheld", params: { amount: 0.15 } }], enhance: 0.9 },
+};

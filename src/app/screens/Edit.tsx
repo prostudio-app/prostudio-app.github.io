@@ -8,7 +8,8 @@ import { formatDuration } from "../../core/util/format";
 import { timelineDurationMs } from "../../core/schema/timeline";
 import { store } from "../store";
 import { href, navigate } from "../router";
-import { BlobImage, Button, Card, DurationPicker, TopBar } from "../components/ui";
+import { BlobImage, Button, Card, Chips, DurationPicker, TopBar } from "../components/ui";
+import { ERA_LABELS } from "../../core/adapt/adapt";
 import { assetBlobFor, generateEdit, musicStyle, songSamples, soundSources, textFor, usableMedia } from "../edit";
 import { suggest } from "../../core/ai/assistant";
 import { summarize, textIdeas } from "../../core/ai/text";
@@ -108,6 +109,7 @@ export function EditScreen({ id }: { id: string }) {
   // changes that ask for a different edit release the frozen scenes; text and replacements keep them
   const update = (patch: Partial<EditSettings>) => {
     const reshuffle = "seed" in patch || "templateId" in patch || "includeAll" in patch || "music" in patch || "durationMs" in patch || "keepOrder" in patch;
+    // an era change keeps the same shots (only the look changes): no reshuffle
     const base = editRef.current ?? edit;
     const next: EditSettings = { ...base, ...(reshuffle ? { locked: undefined } : {}), ...patch, manual: false };
     editRef.current = next;
@@ -222,6 +224,13 @@ export function EditScreen({ id }: { id: string }) {
             <span>Keep my order <span className="block text-xs text-muted">The middle of the video follows your media list</span></span>
             <input type="checkbox" checked={!!edit.keepOrder} disabled={!!songBusy} onChange={(e) => update({ keepOrder: e.target.checked })} className="h-5 w-5 accent-accent" data-testid="keep-order" />
           </label>
+        </Card>
+
+        <Card data-testid="era-card">
+          <h2 className="mb-2 font-semibold">Era look</h2>
+          <Chips label="Era look" testId="era-chips" value={edit.era ?? "template"} onChange={(v) => update({ era: v === "template" ? undefined : (v as EditSettings["era"]) })}
+            options={[{ value: "template", label: "Template's own" }, ...Object.entries(ERA_LABELS).map(([k, l]) => ({ value: k, label: l }))]} />
+          <p className="mt-2 text-xs text-muted">Vintage: film glow, grain and a gently wandering frame · Retro: camcorder tape · Modern: crisp, beat punch-ins · Futuristic: holographic light.</p>
         </Card>
 
         <AssistantCard project={project} media={media} busy={busy || !!songBusy}

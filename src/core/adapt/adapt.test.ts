@@ -44,13 +44,15 @@ describe("template library", () => {
     expect(new Set(DEMO_TEMPLATES.map((t) => String(t.grade.params.look) + t.scenes.map((s) => s.transitionIn?.type).join())).size).toBe(5);
   });
 
-  it("has 13 flagships (one per explorer category) and 100 basic templates, all valid and unique", () => {
-    expect(TEMPLATES.length).toBe(113);
+  it("has one flagship per explorer category (13 + 4 eras) and 100 basic templates, all valid and unique", () => {
+    const nFlag = FLAGSHIP_CATEGORIES.length;
+    expect(nFlag).toBe(17);
+    expect(TEMPLATES.length).toBe(100 + nFlag);
     for (const t of TEMPLATES) expect(validateTemplate(t), t.id).toEqual([]);
-    expect(new Set(TEMPLATES.map((t) => t.id)).size).toBe(113);
-    expect(new Set(TEMPLATES.map((t) => t.name)).size).toBe(113);
+    expect(new Set(TEMPLATES.map((t) => t.id)).size).toBe(100 + nFlag);
+    expect(new Set(TEMPLATES.map((t) => t.name)).size).toBe(100 + nFlag);
     const flag = TEMPLATES.filter((t) => t.tier === "flagship");
-    expect(flag).toHaveLength(13);
+    expect(flag).toHaveLength(nFlag);
     for (const c of FLAGSHIP_CATEGORIES) expect(flag.filter((t) => t.categories[0] === c), c).toHaveLength(1);
     // flagships each have a mixed palette (≥ 3 calm + ≥ 2 impact), overlays, captions and an ending text
     for (const t of flag) {
@@ -58,7 +60,9 @@ describe("template library", () => {
       expect(t.transitionPalette!.impact.length, t.id).toBeGreaterThanOrEqual(2);
       expect(t.scenes.some((s) => s.text?.slot === "title"), t.id).toBe(true);
       expect(t.scenes.some((s) => s.text?.slot === "outro"), t.id).toBe(true);
-      expect(t.scenes.some((s) => s.overlay) || t.scenes.some((s) => s.effects?.some((e) => ["lensFlare", "particles", "bokeh", "glow"].includes(e.type))), t.id).toBe(true);
+      // atmosphere: an overlay, a light effect, or an era look (film / VHS / hologram)
+      expect(t.scenes.some((s) => s.overlay) || t.scenes.some((s) => s.effects?.some((e) => ["lensFlare", "particles", "bokeh", "glow"].includes(e.type)))
+        || (t.globalEffects ?? []).some((e) => ["film", "vhs", "holo"].includes(e.type)), t.id).toBe(true);
     }
     const basic = TEMPLATES.filter((t) => t.tier === "basic");
     expect(basic).toHaveLength(100);
@@ -66,7 +70,7 @@ describe("template library", () => {
     for (const c of CATEGORIES) expect(basic.filter((t) => t.categories[0] === c).length, c).toBe(5);
     // the edit "signature": structure (roles and beats), transitions, motions, look and tempo
     const sig = (t: (typeof TEMPLATES)[number]) => [t.bpm, t.grade.params.look, ...t.scenes.map((s) => `${s.role}:${s.beats}:${s.transitionIn?.type ?? "-"}:${s.motion}`)].join("|");
-    expect(new Set(TEMPLATES.map(sig)).size).toBe(113);
+    expect(new Set(TEMPLATES.map(sig)).size).toBe(100 + nFlag);
     // siblings in a category never share a structure
     for (const c of CATEGORIES) {
       const shapes = basic.filter((t) => t.categories[0] === c).map((t) => t.scenes.map((s) => s.role).join(","));
@@ -310,5 +314,19 @@ describe("mood filters in the edit", () => {
       expect(media.find((m) => m.id === c.assetId)!.analysis?.tone).toBeTruthy();
     }
     expect(validateTimeline(r.timeline)).toEqual([]);
+  });
+});
+
+describe("era looks", () => {
+  it("replaces the template's era effects and keeps the same shots", () => {
+    const t = templateById("fx-super8")!;
+    const base = adaptTemplate(t, tenAndFive(), { output: out, seed: 4 });
+    const retro = adaptTemplate(t, tenAndFive(), { output: out, seed: 4, era: "retro" });
+    const types = (r: typeof base) => new Set(r.timeline.tracks[0].clips.flatMap((c) => c.effects.map((e) => e.type)));
+    expect(types(base).has("film")).toBe(true);
+    expect(types(retro).has("film")).toBe(false);
+    expect(types(retro).has("vhs")).toBe(true);
+    expect(retro.plan.map((p) => p.mediaId)).toEqual(base.plan.map((p) => p.mediaId));
+    expect(validateTimeline(retro.timeline)).toEqual([]);
   });
 });

@@ -46,7 +46,7 @@ export interface AssetRef {
   hasAudio: boolean;
 }
 
-export type Easing = "linear" | "easeIn" | "easeOut" | "easeInOut" | "easeOutBack" | "easeInExpo" | "easeOutExpo" | "step";
+export type Easing = "linear" | "easeIn" | "easeOut" | "easeInOut" | "easeOutBack" | "easeInExpo" | "easeOutExpo" | "step" | "glide";
 
 /** One animated value: keyframe times are 0..1 of the clip's duration, so animations survive retiming. */
 export interface Keyframe {
