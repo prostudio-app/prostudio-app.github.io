@@ -16,6 +16,7 @@ import { activeAt, cropWindow, poseAt, sourceTimeMs, valueAt, type ClipPose } fr
 import { LOOKS } from "./looks";
 import type { MediaSource, SubjectMaskData } from "./media-source";
 import { drawText, ensureFont } from "./text";
+import { MOOD_LOOKS, type Mood } from "../look/mood";
 
 const VS = `#version 300 es
 out vec2 vUv;
@@ -41,6 +42,12 @@ uniform vec4 uWin;        // crop window centre (xy) and size (zw) in media UV
 uniform vec3 uRot;        // rotation (rad), rotationY (rad), opacity
 uniform float uBlur;      // 0..1
 uniform vec4 uGa;         // exposure, contrast, saturation, temperature
+uniform vec4 uE1;         // auto-enhance: exposure (stops), black point, white point, vibrance
+uniform vec4 uE2;         // white-balance gains rgb, shadow lift
+uniform vec4 uM1;         // mood look: shadow tint rgb, strength
+uniform vec4 uM2;         // mood look: highlight tint rgb, (unused)
+uniform vec2 uM3;         // mood look: saturation, contrast
+uniform float uEnh;       // 1 when the clip has an enhance step
 uniform vec4 uGb;         // tint, fade, split, amount
 uniform vec3 uSh;         // shadow tint
 uniform vec3 uHi;         // highlight tint
@@ -85,6 +92,25 @@ vec3 media(vec2 uv) {
     col = acc / 17.0;
   }
   return col;
+}
+// per-picture auto-enhance + mood look (before the template's grade), in the usual order:
+// white balance → exposure → levels → shadow lift → vibrance (skin protected) → mood split-tone
+vec3 enhance(vec3 c) {
+  if (uEnh < 0.5) return c;
+  c = c * uE2.rgb * exp2(uE1.x);
+  c = clamp((c - uE1.y) / max(0.05, uE1.z - uE1.y), 0.0, 1.0);
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c += uE2.w * (1.0 - smoothstep(0.0, 0.45, l)) * (1.0 - c);
+  float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = mx - mn;
+  // skin: warm hues with red > green > blue in moderate saturation keep their natural colour
+  float skin = step(c.b, c.g) * step(c.g, c.r) * smoothstep(0.05, 0.15, sat) * (1.0 - smoothstep(0.35, 0.6, sat));
+  l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(l), c, 1.0 + uE1.w * (1.0 - sat) * (1.0 - 0.75 * skin));
+  l = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+  c += uM1.w * (uM1.rgb * (1.0 - smoothstep(0.0, 0.55, l)) + uM2.rgb * smoothstep(0.45, 1.0, l));
+  c = mix(vec3(l), c, mix(1.0, uM3.x, uM1.w));
+  c = (c - 0.5) * mix(1.0, uM3.y, uM1.w) + 0.5;
+  return clamp(c, 0.0, 1.0);
 }
 vec3 grade(vec3 c) {
   vec3 g = c * exp2(uGa.x);
@@ -151,11 +177,11 @@ void main() {
   } else {
     col = media(mapUv(p));
   }
-  col = grade(col);
+  col = grade(enhance(col));
   if (uFx5.x > 0.0) {
     // cinematic glow: bright parts bleed light around them
     vec2 uv0 = mapUv(p); vec3 b = vec3(0.0);
-    for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; vec2 o2 = vec2(cos(a), sin(a)) * (i < 6 ? 0.01 : 0.022); b += max(grade(tap(uv0 + o2)) - 0.55, 0.0); }
+    for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; vec2 o2 = vec2(cos(a), sin(a)) * (i < 6 ? 0.01 : 0.022); b += max(grade(enhance(tap(uv0 + o2))) - 0.55, 0.0); }
     col += b / 12.0 * uFx5.x * 2.2;
   }
   if (uFx2.z > 0.0) {
@@ -335,17 +361,80 @@ uniform float uHasText;
 uniform vec4 uOv1;   // lens flare amount, flare hue, particles amount, particles hue
 uniform vec4 uOv2;   // bokeh amount, bokeh hue, dust amount, vintage amount
 uniform float uT;    // seconds
+uniform float uSharp; // clarity: unsharp mask strength on the finished picture
+uniform vec4 uEra;    // era looks: film (Super 8 / 35 mm), VHS (80s-2000s), hologram (future), (unused)
+// smooth value noise for organic motion (gate weave, tracking drift)
+float vnoise(float x) { float i = floor(x), f = fract(x); return mix(hash(vec2(i, 17.0)), hash(vec2(i + 1.0, 17.0)), f * f * (3.0 - 2.0 * f)); }
 void main() {
-  vec3 c = texture(uSrc, vec2(vUv.x, 1.0 - vUv.y)).rgb; // framebuffer rows are bottom-up
+  vec2 suv = vec2(vUv.x, 1.0 - vUv.y); // framebuffer rows are bottom-up
+  if (uEra.x > 0.0) {
+    // film gate weave: the whole frame wanders a hair, driven by noise (never a regular wobble)
+    suv += (vec2(vnoise(uT * 6.0), vnoise(uT * 5.3 + 40.0)) - 0.5) * 0.0024 * uEra.x;
+  }
+  if (uEra.y > 0.0) {
+    // VHS: each line jitters a little, and a tracking band drifts down the picture
+    float line = floor(suv.y * uOut.y * 0.5);
+    suv.x += (hash(vec2(line, floor(uT * 30.0))) - 0.5) * 0.0018 * uEra.y;
+    float band = fract(uT * 0.11 + 0.3);
+    float inBand = smoothstep(0.03, 0.0, abs(suv.y - band));
+    suv.x += inBand * (hash(vec2(line, uT)) - 0.5) * 0.02 * uEra.y;
+    // head-switching noise along the bottom edge
+    suv.x += step(suv.y, 0.025) * (hash(vec2(line, floor(uT * 60.0))) - 0.5) * 0.03 * uEra.y;
+  }
+  vec3 c = texture(uSrc, suv).rgb;
+  if (uSharp > 0.0) {
+    // clarity: lift fine detail lost to resizing and compression (luma-only, clamped against halos)
+    vec2 px = 1.0 / uOut;
+    vec3 blur = (texture(uSrc, suv + vec2(px.x, 0.0)).rgb + texture(uSrc, suv - vec2(px.x, 0.0)).rgb
+               + texture(uSrc, suv + vec2(0.0, px.y)).rgb + texture(uSrc, suv - vec2(0.0, px.y)).rgb) * 0.25;
+    float d = dot(c - blur, vec3(0.299, 0.587, 0.114));
+    c = clamp(c + vec3(clamp(d * uSharp * 2.0, -0.08, 0.08)), 0.0, 1.0);
+  }
   float oa = uOut.x / uOut.y;
   vec2 P = vUv * vec2(oa, 1.0);
-  if (uOv2.w > 0.0) {
-    // vintage film: warm faded tones, gentle flicker, darker corners
-    vec3 sep = vec3(dot(c, vec3(0.393, 0.769, 0.189)), dot(c, vec3(0.349, 0.686, 0.168)), dot(c, vec3(0.272, 0.534, 0.131)));
-    c = mix(c, sep * 0.95 + 0.04, 0.55 * uOv2.w);
-    c *= 1.0 + (hash(vec2(floor(uT * 18.0), 3.1)) - 0.5) * 0.08 * uOv2.w;
-    c *= 1.0 - 0.35 * uOv2.w * smoothstep(0.35, 0.95, distance(vUv, vec2(0.5)));
+  float film = max(uEra.x, uOv2.w);
+  if (film > 0.0) {
+    // film emulation: halation (highlights bleed a warm red-orange glow, as light scatters in the
+    // emulsion), a print-like faded toe and warm tone, density-aware grain (heavier in shadows),
+    // gentle flicker and a soft round vignette
+    vec2 px = 3.5 / uOut;
+    vec3 hal = vec3(0.0);
+    for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398; hal += max(texture(uSrc, suv + vec2(cos(a), sin(a)) * px * 2.2).rgb - 0.62, 0.0); }
+    c += hal / 8.0 * vec3(1.0, 0.42, 0.18) * 1.8 * film;
+    float l = dot(c, vec3(0.299, 0.587, 0.114));
+    c = mix(c, c * vec3(1.04, 0.99, 0.9) * 0.9 + vec3(0.045, 0.035, 0.03), 0.65 * film);
+    float g = hash(floor(vUv * uOut / 1.5) + floor(uT * 24.0) * 7.13) - 0.5;
+    c += g * (0.09 * (1.0 - l) + 0.03) * film;
+    c *= 1.0 + (vnoise(uT * 9.0) - 0.5) * 0.06 * film;
+    c *= 1.0 - 0.28 * film * smoothstep(0.42, 1.0, distance(vUv, vec2(0.5)) * 1.25);
   }
+  if (uEra.y > 0.0) {
+    // VHS: colour (chroma) smears to the right and loses detail while brightness stays sharper;
+    // soft scanlines, a slight blue-green cast and lifted blacks
+    vec2 px = vec2(1.0 / uOut.x, 0.0);
+    vec3 sm = (texture(uSrc, suv - px * 3.0).rgb + texture(uSrc, suv - px * 6.0).rgb + texture(uSrc, suv - px * 10.0).rgb) / 3.0;
+    float y = dot(c, vec3(0.299, 0.587, 0.114));
+    vec3 chroma = sm - vec3(dot(sm, vec3(0.299, 0.587, 0.114)));
+    c = mix(c, vec3(y) + chroma * 1.1, 0.85 * uEra.y);
+    c *= 1.0 - 0.07 * uEra.y * (0.5 + 0.5 * sin(vUv.y * uOut.y * 3.14159));
+    c = mix(c, c * vec3(0.94, 1.0, 1.04) * 0.92 + 0.05, 0.6 * uEra.y);
+    c += (hash(floor(vUv * uOut / 2.0) + uT) - 0.5) * 0.05 * uEra.y;
+  }
+  if (uEra.z > 0.0) {
+    // hologram (future): coloured edges, a faint moving scan grid, a light sheen sweeping across,
+    // cool highlights; kept subtle so the picture stays the hero
+    vec2 dir = (vUv - 0.5) * 0.004 * uEra.z;
+    c = mix(c, vec3(texture(uSrc, suv + dir).r, c.g, texture(uSrc, suv - dir).b), 0.8);
+    float grid = smoothstep(0.92, 1.0, abs(sin((vUv.y + uT * 0.02) * uOut.y * 0.25)));
+    c += vec3(0.3, 0.9, 1.0) * grid * 0.035 * uEra.z;
+    float sweep = smoothstep(0.08, 0.0, abs(fract(uT * 0.25) * 1.6 - 0.3 - (vUv.x * 0.6 + vUv.y * 0.4)));
+    c += vec3(0.6, 0.85, 1.0) * sweep * 0.12 * uEra.z;
+    float l = dot(c, vec3(0.299, 0.587, 0.114));
+    c = mix(c, c + vec3(-0.02, 0.03, 0.06) * smoothstep(0.5, 1.0, l), uEra.z);
+  }
+  // overlays sit in the scene's light: they show up in bright, airy areas and fade in dark ones
+  float sceneL = clamp(dot(c, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+  float lit = 0.35 + 0.65 * sceneL;
   if (uOv2.z > 0.0) {
     // dust specks and the odd vertical scratch, changing every frame
     float f = floor(uT * 12.0);
@@ -361,7 +450,11 @@ void main() {
       vec2 ctr = vec2(hash(vec2(fi, 1.0)) * oa, fract(hash(vec2(fi, 2.0)) - uT * (0.01 + 0.02 * hash(vec2(fi, 3.0)))));
       float r = 0.04 + 0.08 * hash(vec2(fi, 4.0));
       float d = distance(P, ctr);
-      c += hue2rgb(uOv2.y + 0.08 * hash(vec2(fi, 5.0))) * smoothstep(r, r * 0.6, d) * 0.12 * uOv2.x;
+      // soft discs with a slightly brighter rim (like a real lens), a touch of depth blur on the far ones
+      float far = hash(vec2(fi, 6.0));
+      float disc = smoothstep(r, r * mix(0.55, 0.15, far), d);
+      float rim = smoothstep(r * 0.98, r * 0.85, d) * (1.0 - smoothstep(r * 0.85, r * 0.6, d));
+      c += hue2rgb(uOv2.y + 0.08 * hash(vec2(fi, 5.0))) * (disc * 0.11 + rim * 0.05) * uOv2.x * lit;
     }
   }
   if (uOv1.z > 0.0) {
@@ -371,7 +464,10 @@ void main() {
       vec2 ctr = vec2(fract(hash(vec2(fi, 9.0)) + 0.03 * sin(uT * 0.7 + fi)) * oa, fract(hash(vec2(fi, 8.0)) - uT * (0.03 + 0.05 * hash(vec2(fi, 7.0)))));
       float d = distance(P, ctr);
       float tw = 0.6 + 0.4 * sin(uT * 6.0 + fi * 2.3);
-      c += hue2rgb(uOv1.w) * smoothstep(0.011, 0.0, d) * 1.3 * tw * uOv1.z + hue2rgb(uOv1.w) * smoothstep(0.035, 0.0, d) * 0.22 * uOv1.z;
+      // each sparkle has its own size and depth: near ones bigger and softer, far ones tiny and crisp
+      float sz = mix(0.004, 0.014, hash(vec2(fi, 11.0)));
+      float core = exp(-pow(d / sz, 2.0) * 2.0);
+      c += hue2rgb(uOv1.w) * (core * 0.9 * tw + exp(-pow(d / (sz * 3.5), 2.0)) * 0.12) * uOv1.z * lit;
     }
   }
   if (uOv1.x > 0.0) {
@@ -380,7 +476,7 @@ void main() {
     vec2 ctr = vec2(0.5 * oa, 0.5);
     float d = distance(P, src);
     vec3 fc = hue2rgb(uOv1.y);
-    c += (vec3(1.0) * smoothstep(0.12, 0.0, d) * 0.7 + fc * smoothstep(0.35, 0.0, d) * 0.25) * uOv1.x;
+    c += (vec3(1.0) * smoothstep(0.12, 0.0, d) * 0.55 + fc * smoothstep(0.35, 0.0, d) * 0.2) * uOv1.x * lit;
     c += fc * smoothstep(0.012, 0.0, abs(P.y - src.y)) * smoothstep(0.6, 0.0, abs(P.x - src.x)) * 0.35 * uOv1.x;
     for (int i = 1; i <= 3; i++) { vec2 g = mix(src, ctr, 0.6 + 0.45 * float(i)); c += fc * smoothstep(0.05 * float(i), 0.0, distance(P, g)) * 0.12 * uOv1.x; }
   }
@@ -402,6 +498,11 @@ export class Compositor {
   private progs: { clip: WebGLProgram; trans: WebGLProgram; final: WebGLProgram; over: WebGLProgram };
   private overTex: WebGLTexture | null = null;
   private overUploaded: TexImageSource | null = null;
+  /** clarity: unsharp-mask strength of the final picture (0 = off) */
+  sharpen = 0.35;
+  /** the music's beats and drops (ms) for beat pulses, set at the start of each render */
+  private beats: number[] = [];
+  private drops: number[] = [];
   private targets: Target[];
   private mediaTex: [WebGLTexture, WebGLTexture];
   private maskTex: [WebGLTexture, WebGLTexture];
@@ -502,12 +603,35 @@ export class Compositor {
     // a freeze frame holds the whole picture, camera move included
     const fr = clip.effects.find((e) => e.type === "freeze");
     if (fr) local = Math.min(local, num(fr.params.at, 0.55));
-    const pose: ClipPose = poseAt(clip.keyframes, local);
+    const pose: ClipPose = { ...poseAt(clip.keyframes, local) };
+    const hh = num(clip.effects.find((e) => e.type === "handheld")?.params.amount, 0);
+    if (hh > 0) {
+      // handheld: slow, irregular drift and a hint of roll, like a camera held by a person
+      const t = timeMs / 1000, ph = (clip.id.charCodeAt(clip.id.length - 1) % 7) * 1.7;
+      pose.x += hh * (0.006 * Math.sin(t * 1.31 + ph) + 0.0035 * Math.sin(t * 2.73 + ph * 2.1));
+      pose.y += hh * (0.005 * Math.sin(t * 1.07 + ph * 1.3) + 0.003 * Math.sin(t * 3.11 + ph));
+      pose.rotation += hh * 0.45 * Math.sin(t * 0.83 + ph);
+      pose.scale *= 1 + 0.025 * hh; // a little extra zoom so drifting never shows an edge
+    }
+    const bp = num(clip.effects.find((e) => e.type === "beatPulse")?.params.amount, 0);
+    if (bp > 0 && this.beats.length) {
+      // beat pulse: a quick punch-in on each beat that settles in ~0.15 s; drops hit harder with a shake
+      let last = -1;
+      for (const b of this.beats) { if (b <= timeMs) last = b; else break; }
+      if (last >= 0) {
+        const dt = timeMs - last, drop = this.drops.some((d) => Math.abs(d - last) < 40);
+        const k = Math.exp(-dt / (drop ? 180 : 110));
+        pose.scale *= 1 + bp * (drop ? 0.075 : 0.03) * k;
+        if (drop) pose.x += bp * 0.012 * k * Math.sin(dt * 0.09);
+      }
+    }
     const outAspect = this.width / this.height;
     const win = cropWindow(mediaAspect, outAspect, clip.focal, pose);
     const fx = new Map<string, EffectRef>(clip.effects.map((e) => [e.type, e]));
     const grade = fx.get("grade");
     const look = LOOKS[String(grade?.params.look ?? "natural")] ?? LOOKS.natural;
+    const enh = fx.get("enhance");
+    const moodLook = MOOD_LOOKS[String(enh?.params.mood ?? "natural") as Mood] ?? MOOD_LOOKS.natural;
     const amount = num(grade?.params.amount, grade ? 1 : 0);
     // motion blur follows how fast the frame is moving right now
     const ahead = poseAt(clip.keyframes, Math.min(1, local + 0.02));
@@ -518,6 +642,13 @@ export class Compositor {
     this.draw(this.progs.clip, target.fbo, [this.mediaTex[slot], this.maskTex[slot]], (u) => {
       gl.uniform1i(u("uTex"), 0);
       gl.uniform1i(u("uMask"), 1);
+      const ep = enh?.params ?? {};
+      gl.uniform1f(u("uEnh"), enh ? 1 : 0);
+      gl.uniform4f(u("uE1"), num(ep.exp, 0), num(ep.black, 0), num(ep.white, 1), num(ep.vib, 0));
+      gl.uniform4f(u("uE2"), num(ep.wbR, 1), num(ep.wbG, 1), num(ep.wbB, 1), num(ep.lift, 0));
+      gl.uniform4f(u("uM1"), moodLook.shadow[0], moodLook.shadow[1], moodLook.shadow[2], num(ep.moodAmt, 0));
+      gl.uniform4f(u("uM2"), moodLook.high[0], moodLook.high[1], moodLook.high[2], 0);
+      gl.uniform2f(u("uM3"), moodLook.sat, moodLook.contrast);
       gl.uniform1f(u("uHasMask"), hasMask ? 1 : 0);
       gl.uniform4f(u("uFx4"), num(fx.get("parallax3d")?.params.depth, 0), num(fx.get("bgBlur")?.params.amount, 0), num(fx.get("depthFog")?.params.amount, 0), num(fx.get("subjectShadow")?.params.amount, 0));
       gl.uniform2f(u("uFx5"), num(fx.get("glow")?.params.amount, 0), local);
@@ -550,6 +681,10 @@ export class Compositor {
     this.uploaded[slot] = still ? image : null;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    // photos get mipmaps (made once, they're cached): shrinking a big photo stays smooth and detailed
+    // instead of shimmering; video frames change every frame, so they keep plain linear filtering
+    if (still) { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }
+    else gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   }
 
   /** Wait until the GPU has finished the frame (export timing: otherwise drawing is billed to encoding). */
@@ -559,6 +694,8 @@ export class Compositor {
   /** Render the frame at `timeMs` into the canvas. */
   /** `strict` (export): a clip whose picture can't be read is an error instead of a black frame. */
   async render(tl: Timeline, timeMs: number, media: MediaSource, strict = false): Promise<void> {
+    this.beats = tl.music?.beatsMs ?? [];
+    this.drops = tl.music?.dropsMs ?? [];
     const gl = this.gl;
     // a lost context (phone backgrounded the app, GPU reset) draws nothing: never hand out blank frames
     if (gl.isContextLost()) throw new Error("The graphics engine was reset (the app may have gone to the background). Please try again.");
@@ -684,6 +821,8 @@ export class Compositor {
       gl.uniform4f(u("uOv1"), amt("lensFlare"), num(ov.get("lensFlare")?.params.hue, 35) / 360, amt("particles"), num(ov.get("particles")?.params.hue, 45) / 360);
       gl.uniform4f(u("uOv2"), amt("bokeh"), num(ov.get("bokeh")?.params.hue, 30) / 360, amt("dust"), num(ov.get("vintage")?.params.amount, 0));
       gl.uniform1f(u("uT"), timeMs / 1000);
+      gl.uniform1f(u("uSharp"), this.sharpen);
+      gl.uniform4f(u("uEra"), amt("film"), amt("vhs"), amt("holo"), 0);
     });
   }
 

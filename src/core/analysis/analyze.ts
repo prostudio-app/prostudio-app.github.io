@@ -4,7 +4,8 @@
  * and object detection; audio loudness is measured in 250 ms windows.
  */
 import { ALL_FORMATS, AudioSampleSink, BlobSource, CanvasSink, Input } from "mediabunny";
-import { bestMoments, colorfulness, focalPoint, frameDiff, frameQuality, histDistance, histogram, meanStd, sceneChanges, sharpness, toGray, type Moment } from "./stats";
+import { bestMoments, colorfulness, focalPoint, frameDiff, frameQuality, histDistance, histogram, meanStd, sceneChanges, sharpness, toGray, toneStats, type Moment, type Tone } from "./stats";
+import { moodOf, type Mood } from "../look/mood";
 import { detect, segmentSubject, visionBackend, type Box } from "./vision";
 
 import { ANALYSIS_VERSION } from "./version";
@@ -39,6 +40,9 @@ export interface MediaAnalysis {
   vision: string;
   /** photos: soft subject cut-out (base64 of w×h bytes), for 2.5D parallax, background blur, shadows */
   subjectMask?: { w: number; h: number; data: string; coverage: number };
+  /** v3: tonal facts (luma percentiles, mean colour, saturation) and the picture's mood, for mood filters */
+  tone?: Tone;
+  mood?: Mood;
 }
 
 const ANIMALS = new Set(["bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe"]);
@@ -46,8 +50,9 @@ const FOOD = new Set(["banana", "apple", "sandwich", "orange", "broccoli", "carr
 const VEHICLES = new Set(["bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat"]);
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
+const roundTone = (t: Tone): Tone => ({ lo: r3(t.lo), mid: r3(t.mid), hi: r3(t.hi), r: r3(t.r), g: r3(t.g), b: r3(t.b), sat: r3(t.sat) });
 
-interface FrameFacts { gray: Float32Array; hist: Float32Array; brightness: number; contrast: number; sharpness: number; colorfulness: number; quality: number; focal: { x: number; y: number; thirds: number } }
+interface FrameFacts { gray: Float32Array; hist: Float32Array; brightness: number; contrast: number; sharpness: number; colorfulness: number; quality: number; focal: { x: number; y: number; thirds: number }; tone: Tone }
 
 function frameFacts(src: CanvasImageSource, w: number, h: number): FrameFacts {
   const c = new OffscreenCanvas(w, h);
@@ -57,7 +62,7 @@ function frameFacts(src: CanvasImageSource, w: number, h: number): FrameFacts {
   const gray = toGray(px, w, h);
   const { mean, std } = meanStd(gray);
   const f = { brightness: mean, contrast: std, sharpness: sharpness(gray, w, h), colorfulness: colorfulness(px) };
-  return { gray, hist: histogram(px), ...f, quality: frameQuality(f), focal: focalPoint(gray, w, h) };
+  return { gray, hist: histogram(px), ...f, quality: frameQuality(f), focal: focalPoint(gray, w, h), tone: toneStats(px) };
 }
 
 const sizeFor = (w: number, h: number, long: number): [number, number] => {
@@ -126,6 +131,7 @@ async function analyzeImage(blob: Blob): Promise<MediaAnalysis> {
       version: ANALYSIS_VERSION, brightness: r3(f.brightness), contrast: r3(f.contrast), sharpness: r3(f.sharpness), colorfulness: r3(f.colorfulness),
       motion: 0, quality: f.quality, focal: focusFrom(v.faces, v.subjects, f.focal), thirds: r3(f.focal.thirds), scenesMs: [], bestMoments: [],
       faces: { count: v.faces.length, boxes: v.faces }, subjects, category: categorize(v.faces.length, subjects), vision: v.engine,
+      tone: roundTone(f.tone), mood: moodOf(f.tone, categorize(v.faces.length, subjects), v.faces.length),
     };
   } finally {
     bmp.close();
@@ -173,6 +179,7 @@ async function analyzeVideo(blob: Blob, onProgress?: (p: number) => void): Promi
     const tMs: number[] = [], quality: number[] = [], motion: number[] = [], dist: number[] = [];
     const hists: Float32Array[] = [];
     const agg = { b: 0, c: 0, s: 0, col: 0, fx: 0, fy: 0, th: 0 };
+    const toneSum = { lo: 0, mid: 0, hi: 0, r: 0, g: 0, b: 0, sat: 0 };
     let prev: FrameFacts | null = null, i = 0;
     for await (const wc of sink.canvasesAtTimestamps(times)) {
       i++;
@@ -184,6 +191,7 @@ async function analyzeVideo(blob: Blob, onProgress?: (p: number) => void): Promi
       dist.push(prev ? histDistance(prev.hist, f.hist) : 0);
       hists.push(f.hist);
       agg.b += f.brightness; agg.c += f.contrast; agg.s += f.sharpness; agg.col += f.colorfulness; agg.fx += f.focal.x; agg.fy += f.focal.y; agg.th += f.focal.thirds;
+      for (const k2 of ["lo", "mid", "hi", "r", "g", "b", "sat"] as const) toneSum[k2] += f.tone[k2];
       prev = f;
       onProgress?.((0.75 * i) / n);
       if (i % 8 === 0) await new Promise((r) => setTimeout(r, 0)); // let the screen breathe
@@ -233,6 +241,7 @@ async function analyzeVideo(blob: Blob, onProgress?: (p: number) => void): Promi
       focal: focusFrom(v.faces, v.subjects, { x: agg.fx / k, y: agg.fy / k }), thirds: r3(agg.th / k),
       scenesMs: cuts, bestMoments: moments, faces: { count: v.faces.length, boxes: v.faces }, subjects, category: categorize(v.faces.length, subjects),
       samples: { timesMs: tMs, quality, motion }, audio, vision: v.engine,
+      ...(() => { const t = Object.fromEntries(Object.entries(toneSum).map(([key, val]) => [key, val / k])) as unknown as Tone; const cat = categorize(v.faces.length, subjects); return { tone: roundTone(t), mood: moodOf(t, cat, v.faces.length) }; })(),
     };
   } finally {
     input.dispose();

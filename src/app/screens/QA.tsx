@@ -77,7 +77,7 @@ async function check(projectId: string, templateId: string, seconds: number): Pr
   const W = r.width, H = r.height;
   const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
   const comp = new Compositor(canvas, W, H);
-  const src = new BlobMediaSource(assets, Math.max(W, H));
+  const src = new BlobMediaSource(assets, Math.max(W, H), { width: W, height: H });
   const preview = async (timeline: Timeline, ms: number) => { await comp.render(timeline, Math.round(ms / frame) * frame, src, true); return canvas; };
   const checks: QaResult["checks"] = [];
   const add = (n: number, ok: boolean, what: string) => checks.push({ n, ok, what });
@@ -214,7 +214,7 @@ async function check(projectId: string, templateId: string, seconds: number): Pr
   }
 }
 
-declare global { interface Window { __qa?: { run: (templateId: string, seconds?: number) => Promise<string>; sheet: () => string; worst: () => string; mp4: () => Promise<string>; makeClip: (n: number, seconds?: number) => Promise<string>; perf: (templateId: string, seconds?: number) => Promise<string> } } }
+declare global { interface Window { __qa?: { run: (templateId: string, seconds?: number) => Promise<string>; sheet: () => string; worst: () => string; mp4: () => Promise<string>; makeClip: (n: number, seconds?: number) => Promise<string>; perf: (templateId: string, seconds?: number) => Promise<string>; clarity: (templateId: string, seconds?: number) => Promise<string> } } }
 
 export function QA({ id }: { id: string }) {
   const [log, setLog] = useState<string[]>([]);
@@ -236,7 +236,7 @@ export function QA({ id }: { id: string }) {
         const tl = p.timeline, W = 720, H = 1280;
         const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
         const comp = new Compositor(canvas, W, H);
-        const src = new BlobMediaSource(assetBlobFor(media), 1280);
+        const src = new BlobMediaSource(assetBlobFor(media), 1280, { width: W, height: H });
         const dur = timelineDurationMs(tl);
         const variant = (f: (t: Timeline) => void) => { const t = structuredClone(tl); f(t); return t; };
         const variants: [string, Timeline][] = [
@@ -257,6 +257,43 @@ export function QA({ id }: { id: string }) {
           }
         } finally { src.dispose(); comp.destroy(); }
         return out.join(" | ");
+      },
+      // clarity A/B: the same 12 frames at 1080p drawn the old way (long-edge decode, no sharpening)
+      // and the new way (decode to fill the frame with zoom headroom + sharpening); score = mean
+      // squared Laplacian of luma (fine-detail energy, higher = sharper)
+      async clarity(templateId: string, seconds = 15) {
+        const project = await store.getProject(id);
+        const media = await store.listMedia(id);
+        const { project: p } = await generateEdit(project!, media, { templateId, seed: 1, pins: {}, includeAll: false, title: "", outro: "", durationMs: seconds * 1000 });
+        const tl = { ...p.timeline, tracks: p.timeline.tracks.filter((t) => t.kind !== "text") }, W = 1080, H = 1920;
+        const dur = timelineDurationMs(tl);
+        const score = (c: HTMLCanvasElement) => {
+          const t = document.createElement("canvas"); t.width = W; t.height = H;
+          const g = t.getContext("2d", { willReadFrequently: true })!; g.drawImage(c, 0, 0);
+          const d = g.getImageData(0, 0, W, H).data; let s = 0, n = 0;
+          for (let y = 2; y < H - 2; y += 2) for (let x = 2; x < W - 2; x += 2) {
+            const L = (i: number) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            const i = (y * W + x) * 4;
+            const lap = 4 * L(i) - L(i - 4) - L(i + 4) - L(i - W * 4) - L(i + W * 4);
+            s += lap * lap; n++;
+          }
+          return s / n;
+        };
+        const run = async (newWay: boolean) => {
+          const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
+          const comp = new Compositor(canvas, W, H);
+          comp.sharpen = newWay ? 0.35 : 0;
+          const src = new BlobMediaSource(assetBlobFor(media), 1920, newWay ? { width: W, height: H } : undefined);
+          const scores: number[] = [];
+          try {
+            for (let i = 0; i < 12; i++) { await comp.render(tl, Math.round((dur * (i + 0.5)) / 12), src, true); comp.finish(); scores.push(score(canvas)); }
+          } finally { src.dispose(); comp.destroy(); }
+          return scores;
+        };
+        const before = await run(false), after = await run(true);
+        const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+        const better = after.filter((a, i) => a > before[i]).length;
+        return `clarity ${templateId}: before ${mean(before).toFixed(1)} → after ${mean(after).toFixed(1)} (${(mean(after) / mean(before)).toFixed(2)}x), sharper in ${better}/12 frames`;
       },
       sheet: () => last?.sheet.split(",")[1] ?? "",
       worst: () => worstPair.split(",")[1] ?? "",

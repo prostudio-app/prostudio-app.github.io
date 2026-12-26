@@ -32,11 +32,17 @@ export function Player({ timeline, assets, audio, onTime, seekTo }: {
   const [error, setError] = useState<string | null>(null);
   const duration = timelineDurationMs(timeline);
   const out = timeline.output;
-  // phones get a 720 px preview (plenty for the screen, much less work); larger screens 960 px
+  // preview as sharp as the screen shows it: the long edge in real screen pixels (a phone is
+  // ~1100-1300 px tall), up to 1280 on phones / 1920 elsewhere. It steps down only if this device
+  // can't draw frames fast enough (the export always renders at full quality).
   const phone = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
-  // adaptive preview size: starts at 720 px on phones / 960 px elsewhere and steps down if this
-  // device can't draw frames fast enough (the export always renders at full quality)
-  const [edge, setEdge] = useState(phone ? 720 : 960);
+  const [edge, setEdge] = useState(() => {
+    const dpr = Math.min(3, typeof devicePixelRatio === "number" ? devicePixelRatio : 1);
+    const css = typeof innerWidth === "number" ? Math.min(innerWidth, 640) : 400; // the player spans the column width
+    const longCss = css * Math.max(out.width, out.height) / Math.min(out.width, out.height);
+    const screenPx = Math.round(Math.min(longCss, typeof innerHeight === "number" ? innerHeight * 0.75 : longCss) * dpr);
+    return Math.max(720, Math.min(phone ? 1280 : 1920, screenPx, Math.max(out.width, out.height)));
+  });
   const renderMs = useRef<number[]>([]);
   const k = Math.min(1, edge / Math.max(out.width, out.height));
   const pw = Math.round(out.width * k / 2) * 2, ph = Math.round(out.height * k / 2) * 2;
@@ -72,7 +78,7 @@ export function Player({ timeline, assets, audio, onTime, seekTo }: {
     try {
       comp.current = new Compositor(c, pw, ph);
     } catch (e) { setError((e as Error).message); return; }
-    media.current = new VideoElementSource(assets, Math.max(pw, ph));
+    media.current = new VideoElementSource(assets, Math.max(pw, ph), { width: pw, height: ph });
     // a size change (adaptive preview) rebuilds the engine mid-playback: carry on where we were
     media.current.setPlaying(state.current.playing);
     (c as unknown as Record<string, unknown>).__seek = async (ms: number) => { state.current.time = ms; await draw(ms); while (state.current.rendering) await new Promise((r) => setTimeout(r, 20)); };

@@ -26,14 +26,14 @@ class VideoReader {
   private next: WrappedCanvas | null = null;
   private busy: Promise<unknown> = Promise.resolve();
 
-  constructor(blob: Blob, private readonly maxEdge: number) {
+  constructor(blob: Blob, private readonly maxEdge: number, private readonly out?: OutSize) {
     const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
     this.input = input;
     this.sink = (async () => {
       const track = await input.getPrimaryVideoTrack();
       if (!track) return null;
       const w = await track.getDisplayWidth(), h = await track.getDisplayHeight();
-      const k = Math.min(1, this.maxEdge / Math.max(w, h));
+      const k = decodeScale(w, h, this.maxEdge, this.out, VIDEO_HEADROOM);
       // poolSize 3: the frame on screen, the one read ahead, and one spare
       return new CanvasSink(track, { width: Math.max(2, Math.round(w * k)), height: Math.max(2, Math.round(h * k)), fit: "fill", poolSize: 3 });
     })();
@@ -74,6 +74,24 @@ class VideoReader {
 
 export interface AssetBlob { kind: "image" | "video"; blob: Blob; mask?: SubjectMaskData | null }
 
+/** The frame being made: decode sizes are chosen to fill it, not just to match its long edge. */
+export interface OutSize { width: number; height: number }
+
+/** room for camera moves: templates zoom in up to ~1.4x, so pictures keep detail when they do */
+const PHOTO_HEADROOM = 1.5, VIDEO_HEADROOM = 1.25;
+
+/**
+ * Scale to decode a w×h picture at. With the output size known: enough to cover the frame (a
+ * landscape photo in a vertical video must fill the height, not the width) times the zoom headroom,
+ * never above the original. Without it: the old long-edge cap.
+ */
+export function decodeScale(w: number, h: number, maxEdge: number, out?: OutSize, headroom = PHOTO_HEADROOM): number {
+  if (!out) return Math.min(1, maxEdge / Math.max(w, h));
+  const cover = Math.max(out.width / w, out.height / h);
+  // hard cap for memory: no decoded picture longer than 4096 px
+  return Math.min(1, cover * headroom, 4096 / Math.max(w, h));
+}
+
 /** A MediaSource over stored files. `maxEdge` caps decode size (small for preview, output size for export). */
 export class BlobMediaSource implements MediaSource {
   private images = new Map<string, Promise<ImageBitmap | null>>();
@@ -82,10 +100,15 @@ export class BlobMediaSource implements MediaSource {
   private disposed = false;
   /** photos kept decoded at once; phones run out of memory with a hundred full-size bitmaps */
   private static readonly MAX_IMAGES = 24;
+  /** and at most this many bytes of decoded photos (bigger decodes for clarity need a memory budget) */
+  private static readonly MAX_BYTES = 320e6;
+  private bytes = new Map<string, number>();
   /** a video reader not used for this many frame requests is closed (it reopens if needed again) */
   private static readonly IDLE_CALLS = 90;
 
-  constructor(private readonly assets: (id: string) => Promise<AssetBlob | null>, private readonly maxEdge: number) {}
+  constructor(private readonly assets: (id: string) => Promise<AssetBlob | null>, private readonly maxEdge: number, private readonly out?: OutSize) {}
+
+  private usedBytes() { let t = 0; for (const b of this.bytes.values()) t += b; return t; }
 
   async frame(assetId: string, sourceMs: number, key: string): Promise<Drawable | null> {
     if (this.disposed) return null;
@@ -97,18 +120,21 @@ export class BlobMediaSource implements MediaSource {
       const cached = this.images.get(assetId);
       if (cached) { this.images.delete(assetId); this.images.set(assetId, cached); } // most recently used last
       if (!this.images.has(assetId)) {
-        while (this.images.size >= BlobMediaSource.MAX_IMAGES) {
+        while (this.images.size >= BlobMediaSource.MAX_IMAGES || (this.images.size > 2 && this.usedBytes() > BlobMediaSource.MAX_BYTES)) {
           const [oldId, old] = this.images.entries().next().value!;
-          this.images.delete(oldId);
+          this.images.delete(oldId); this.bytes.delete(oldId);
           old.then((b) => b?.close()).catch(() => undefined);
         }
         this.images.set(assetId, (async () => {
           const bmp = await createImageBitmap(a.blob, { imageOrientation: "from-image" });
-          const k = Math.min(1, this.maxEdge / Math.max(bmp.width, bmp.height));
-          if (k >= 1) return bmp;
-          const small = await createImageBitmap(bmp, { resizeWidth: Math.round(bmp.width * k), resizeHeight: Math.round(bmp.height * k), resizeQuality: "high" });
-          bmp.close();
-          return small;
+          const k = decodeScale(bmp.width, bmp.height, this.maxEdge, this.out, PHOTO_HEADROOM);
+          let out = bmp;
+          if (k < 1) {
+            out = await createImageBitmap(bmp, { resizeWidth: Math.round(bmp.width * k), resizeHeight: Math.round(bmp.height * k), resizeQuality: "high" });
+            bmp.close();
+          }
+          this.bytes.set(assetId, out.width * out.height * 4);
+          return out;
         })().catch(() => null));
       }
       const bmp = await this.images.get(assetId)!;
@@ -116,7 +142,7 @@ export class BlobMediaSource implements MediaSource {
     }
     const id = `${assetId}|${key}`;
     let entry = this.videos.get(id);
-    if (!entry) { entry = { reader: new VideoReader(a.blob, this.maxEdge), lastCall: call }; this.videos.set(id, entry); }
+    if (!entry) { entry = { reader: new VideoReader(a.blob, this.maxEdge, this.out), lastCall: call }; this.videos.set(id, entry); }
     entry.lastCall = call;
     const wc = await entry.reader.frameAt(sourceMs / 1000);
     return wc ? { image: wc.canvas as unknown as TexImageSource, width: wc.canvas.width, height: wc.canvas.height } : null;
@@ -150,8 +176,8 @@ export class VideoElementSource implements MediaSource {
   private disposed = false;
   private uses = 0;
 
-  constructor(private readonly assets: (id: string) => Promise<AssetBlob | null>, maxEdge: number) {
-    this.images = new BlobMediaSource(assets, maxEdge);
+  constructor(private readonly assets: (id: string) => Promise<AssetBlob | null>, maxEdge: number, out?: OutSize) {
+    this.images = new BlobMediaSource(assets, maxEdge, out);
   }
 
   /** The player tells the source whether it is playing (elements play) or paused (exact seeks). */

@@ -213,14 +213,19 @@ export function drawText(g: G, clip: Clip, local: number, W: number, H: number, 
     g.restore();
     if (!spec.styleDef?.color) s.color = "#111111";
   } else if (!s.background && anim.special !== "block") {
-    // a soft dark band behind free-standing text (titles, subtitles, social titles): keeps it readable
-    // on bright or busy pictures without a visible box
+    // a soft, feathered shadow just behind the words (not a full-width band): keeps free-standing text
+    // readable on bright or busy pictures without looking pasted on
     const e = Math.min(1, local / 0.2) * exit;
-    const mid = cy + blockH / 2 - lh / 2, half = blockH / 2 + px * 1.3;
-    const band = g.createLinearGradient(0, mid - half, 0, mid + half);
-    band.addColorStop(0, "rgba(0,0,0,0)"); band.addColorStop(0.5, `rgba(0,0,0,${0.38 * e})`); band.addColorStop(1, "rgba(0,0,0,0)");
-    g.fillStyle = band;
-    g.fillRect(0, mid - half, W, half * 2);
+    const mid = cy + blockH / 2 - lh / 2;
+    const tx = align === "center" ? cx : align === "right" ? cx - widest / 2 : cx + widest / 2;
+    const rx = widest / 2 + px * 1.2, ry = blockH / 2 + px * 0.9;
+    g.save();
+    g.translate(tx, mid); g.scale(1, ry / rx);
+    const pad = g.createRadialGradient(0, 0, 0, 0, 0, rx);
+    pad.addColorStop(0, `rgba(0,0,0,${0.34 * e})`); pad.addColorStop(0.6, `rgba(0,0,0,${0.2 * e})`); pad.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = pad;
+    g.fillRect(-rx, -rx, rx * 2, rx * 2);
+    g.restore();
   } else if (s.background && anim.special !== "block") {
     const e = Math.min(1, local / 0.15) * exit;
     g.globalAlpha = e;

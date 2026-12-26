@@ -86,8 +86,12 @@ export function Lab() {
       await comp.render(plainTl, 900, media); const plain = snap();
       for (const e of Object.values(EFFECTS).filter((x) => x.kind === "effect" || x.kind === "grade")) {
         const tl = base();
-        const params = e.name === "grade" ? withDefaults("grade", { look: "tealOrange" }) : withDefaults(e.name);
+        const params = e.name === "grade" ? withDefaults("grade", { look: "tealOrange" })
+          : e.name === "enhance" ? withDefaults("enhance", { exp: 0.4, vib: 0.3, lift: 0.05, mood: "golden", moodAmt: 0.8 }) // a typical dark-photo fix
+            : ["handheld", "beatPulse", "bokeh"].includes(e.name) ? withDefaults(e.name, { amount: 1 }) // subtle by design: tested at full strength
+            : withDefaults(e.name);
         tl.tracks[0].clips = [clip("c1", "a", 0, 2000, [{ type: e.name, params }])];
+        if (e.name === "beatPulse") tl.music = { assetId: "beat", inMs: 0, gainDb: 0, beatsMs: [850] }; // a beat just before the frame
         await comp.render(tl, 900, media); check();
         const f = snap();
         // freeze shows its effect over time: compare a frame after the freeze point with one before

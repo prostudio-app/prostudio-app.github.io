@@ -43,7 +43,7 @@ export async function generateEdit(project: Project, media: MediaItem[], edit: E
   const dropsMs = music.kind === "upload" ? (music.dropsMs ?? []).map((d) => d + off) : style0 ? generatedDrops(style0, t.bpm, 10 * 60_000) : [];
   const result = adaptTemplate(t, usableMedia(media), {
     output: project.timeline.output, seed: edit.seed, pins: { ...edit.locked, ...edit.pins }, includeAll: edit.includeAll, title: edit.title, outro: edit.outro, beatsMs,
-    targetDurationMs: edit.durationMs ?? undefined, dropsMs, ...textFor(t, media, edit), keepOrder: edit.keepOrder,
+    targetDurationMs: edit.durationMs ?? undefined, dropsMs, ...textFor(t, media, edit), keepOrder: edit.keepOrder, era: edit.era,
   });
   const tl = result.timeline;
   const style = musicStyle(t, edit);

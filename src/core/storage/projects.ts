@@ -40,6 +40,8 @@ export interface EditSettings {
   chapters?: string[];
   /** keep the media list order through the middle of the edit */
   keepOrder?: boolean;
+  /** v3 era look over the whole edit (absent = the template's own look) */
+  era?: "vintage" | "retro" | "modern" | "futuristic";
 }
 
 export type MusicChoice =
