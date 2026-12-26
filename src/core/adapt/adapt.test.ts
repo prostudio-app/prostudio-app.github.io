@@ -330,3 +330,16 @@ describe("era looks", () => {
     expect(validateTimeline(retro.timeline)).toEqual([]);
   });
 });
+
+describe("camcorder on-screen text", () => {
+  it("Tape Days (and the retro era) add PLAY and a date stamp on their own text track", () => {
+    const today = new Date(2026, 11, 26);
+    const r = adaptTemplate(templateById("fx-tape-days")!, tenAndFive(), { output: out, today, title: "Summer", outro: "Bye" });
+    const osd = r.timeline.tracks.find((t) => t.id === "osd")!;
+    expect(osd.clips.map((c) => c.text!.content)).toEqual(["▶ PLAY", "DEC 26 2026"]);
+    expect(osd.clips[1].durationMs).toBe(r.durationMs);
+    const viaEra = adaptTemplate(templateById("fx-golden-hour")!, tenAndFive(), { output: out, today, era: "retro" });
+    expect(viaEra.timeline.tracks.some((t) => t.id === "osd")).toBe(true);
+    expect(validateTimeline(r.timeline)).toEqual([]);
+  });
+});

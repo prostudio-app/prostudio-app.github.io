@@ -265,8 +265,8 @@ export const FLAGSHIPS: TemplateDef[] = [
     id: "fx-tape-days", version: 3, tier: "flagship", name: "Tape Days", accent: "#4cc9f0",
     description: "A camcorder tape from the 80s to the 2000s: colour that smears, soft scanlines, a tracking band drifting by, handheld shake and a PLAY stamp.",
     categories: ["retro", "family", "vlogs"], bpm: 104, aspects: ["4:5", "16:9", "9:16"], typography: "On-screen camcorder text", musicStyle: "Lo-fi synth",
-    grade: fx("grade", { look: "vivid", amount: 0.35 }), enhanceStrength: 0.6,
-    globalEffects: [fx("vhs", { amount: 0.85 }), fx("handheld", { amount: 0.9 })],
+    grade: fx("grade", { look: "vivid", amount: 0.35 }), enhanceStrength: 0.6, osd: true,
+    globalEffects: [fx("vhs", { amount: 0.95 }), fx("handheld", { amount: 0.9 })],
     transitionPalette: { calm: ["cut", "slide", "glitch", "dipToBlack"], impact: ["glitch", "flash"] },
     scenes: [
       { id: "open", role: "opener", beats: 4, want: { kind: "any", quality: "best" }, motion: "none", text: { slot: "title", animation: "textTypewriter", style: "techMono", layout: "social", sub: "PLAY ▶" } },

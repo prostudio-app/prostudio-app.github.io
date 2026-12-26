@@ -62,6 +62,8 @@ export interface TemplateDef {
   transitionPalette?: { calm: string[]; impact: string[] };
   /** v2: "flagship" templates are hand-built to the full quality standard; "basic" ones are generated */
   tier?: "flagship" | "basic";
+  /** camcorder on-screen text: "▶ PLAY" top-left at the start and a date stamp bottom-right throughout */
+  osd?: boolean;
   /** v3: how strongly pictures are auto-enhanced and mood-filtered (0..1, default 1; era looks lower it) */
   enhanceStrength?: number;
   /** effects on photos only (2.5D depth, subject shadow…) */
