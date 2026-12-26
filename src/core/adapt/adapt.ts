@@ -52,6 +52,8 @@ export interface AdaptOptions {
   keepOrder?: boolean;
   /** v3: an era look over the whole edit, replacing the template's own era effects */
   era?: Era;
+  /** the date for camcorder stamps (tests pass a fixed one) */
+  today?: Date;
 }
 
 /** What the engine decided for one scene, for the storyboard and for tests. */
@@ -409,6 +411,20 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
   });
   if (texts.length) tl.tracks.push({ id: "text", kind: "text", clips: texts });
 
+  // ---- camcorder on-screen text (retro tape looks): PLAY mark at the start, a date stamp throughout
+  if (t.osd || opts.era === "retro") {
+    const clipOf = (id: string, startMs: number, durationMs: number, content: string, x: number, y: number, align: "left" | "right"): Clip => ({
+      id, startMs, durationMs, source: { inMs: 0, speed: 1 }, fit: "contain", focal: { x: 0.5, y: 0.5 }, keyframes: {}, effects: [],
+      text: { content, style: "osd", animation: "fade", styleDef: { x, y, align } },
+    });
+    const d = opts.today ?? new Date();
+    const stamp = `${d.toLocaleString("en", { month: "short" }).toUpperCase()} ${String(d.getDate()).padStart(2, " ")} ${d.getFullYear()}`;
+    tl.tracks.push({ id: "osd", kind: "text", clips: [
+      clipOf("osd1", 0, Math.min(3000, total), "▶ PLAY", 0.07, 0.07, "left"),
+      clipOf("osd2", 0, total, stamp, 0.93, 0.93, "right"),
+    ] });
+  }
+
   // ---- generated overlays (particles, bokeh, flares…) over marked scenes
   const fx: Clip[] = [];
   instances.forEach((ins, k) => {
@@ -435,7 +451,7 @@ export const ERA_LABELS: Record<Era, string> = { vintage: "Vintage film", retro:
 const ERA_EFFECTS = new Set(["film", "vhs", "holo", "vintage", "handheld", "beatPulse"]);
 const ERA_LOOKS: Record<Era, { effects: EffectRef[]; enhance: number }> = {
   vintage: { effects: [{ type: "film", params: { amount: 0.85 } }, { type: "handheld", params: { amount: 0.55 } }], enhance: 0.65 },
-  retro: { effects: [{ type: "vhs", params: { amount: 0.85 } }, { type: "handheld", params: { amount: 0.85 } }], enhance: 0.6 },
+  retro: { effects: [{ type: "vhs", params: { amount: 0.95 } }, { type: "handheld", params: { amount: 0.85 } }], enhance: 0.6 },
   modern: { effects: [{ type: "beatPulse", params: { amount: 0.5 } }, { type: "handheld", params: { amount: 0.15 } }], enhance: 1 },
   futuristic: { effects: [{ type: "holo", params: { amount: 0.65 } }, { type: "beatPulse", params: { amount: 0.35 } }, { type: "handheld", params: { amount: 0.15 } }], enhance: 0.9 },
 };

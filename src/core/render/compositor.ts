@@ -376,10 +376,10 @@ void main() {
     float line = floor(suv.y * uOut.y * 0.5);
     suv.x += (hash(vec2(line, floor(uT * 30.0))) - 0.5) * 0.0018 * uEra.y;
     float band = fract(uT * 0.11 + 0.3);
-    float inBand = smoothstep(0.03, 0.0, abs(suv.y - band));
-    suv.x += inBand * (hash(vec2(line, uT)) - 0.5) * 0.02 * uEra.y;
-    // head-switching noise along the bottom edge
-    suv.x += step(suv.y, 0.025) * (hash(vec2(line, floor(uT * 60.0))) - 0.5) * 0.03 * uEra.y;
+    float inBand = smoothstep(0.045, 0.0, abs(suv.y - band));
+    suv.x += inBand * (hash(vec2(line, uT)) - 0.5) * 0.035 * uEra.y;
+    // head-switching noise along the bottom edge: the picture tears sideways there
+    suv.x += step(suv.y, 0.035) * (0.012 + (hash(vec2(line, floor(uT * 60.0))) - 0.5) * 0.04) * uEra.y;
   }
   vec3 c = texture(uSrc, suv).rgb;
   if (uSharp > 0.0) {
@@ -412,13 +412,25 @@ void main() {
     // VHS: colour (chroma) smears to the right and loses detail while brightness stays sharper;
     // soft scanlines, a slight blue-green cast and lifted blacks
     vec2 px = vec2(1.0 / uOut.x, 0.0);
-    vec3 sm = (texture(uSrc, suv - px * 3.0).rgb + texture(uSrc, suv - px * 6.0).rgb + texture(uSrc, suv - px * 10.0).rgb) / 3.0;
-    float y = dot(c, vec3(0.299, 0.587, 0.114));
+    // tape resolution: brightness a little soft, colour much softer and smeared to the right
+    vec3 soft = (texture(uSrc, suv - px * 1.5).rgb + c + texture(uSrc, suv + px * 1.5).rgb) / 3.0;
+    vec3 sm = (texture(uSrc, suv - px * 4.0).rgb + texture(uSrc, suv - px * 9.0).rgb + texture(uSrc, suv - px * 15.0).rgb + texture(uSrc, suv - px * 22.0).rgb) / 4.0;
+    float y = dot(mix(c, soft, 0.6 * uEra.y), vec3(0.299, 0.587, 0.114));
     vec3 chroma = sm - vec3(dot(sm, vec3(0.299, 0.587, 0.114)));
-    c = mix(c, vec3(y) + chroma * 1.1, 0.85 * uEra.y);
-    c *= 1.0 - 0.07 * uEra.y * (0.5 + 0.5 * sin(vUv.y * uOut.y * 3.14159));
-    c = mix(c, c * vec3(0.94, 1.0, 1.04) * 0.92 + 0.05, 0.6 * uEra.y);
-    c += (hash(floor(vUv * uOut / 2.0) + uT) - 0.5) * 0.05 * uEra.y;
+    c = mix(c, vec3(y) + chroma * 1.25, 0.9 * uEra.y);
+    // a red fringe bleeding off bright edges, like an overdriven tape
+    c.r += max(texture(uSrc, suv - px * 6.0).r - c.r, 0.0) * 0.35 * uEra.y;
+    // scanlines you can see, a blue-green cast, lifted blacks, tape noise
+    c *= 1.0 - 0.14 * uEra.y * (0.5 + 0.5 * sin(vUv.y * uOut.y * 3.14159));
+    c = mix(c, c * vec3(0.93, 1.0, 1.05) * 0.9 + 0.06, 0.65 * uEra.y);
+    c += (hash(floor(vUv * uOut / 2.0) + uT) - 0.5) * 0.08 * uEra.y;
+    // the tracking band itself: a bright, noisy streak drifting down
+    float bandY = fract(uT * 0.11 + 0.3);
+    float streak = smoothstep(0.012, 0.0, abs((1.0 - vUv.y) - bandY));
+    c = mix(c, vec3(0.85) * hash(vec2(floor(vUv.x * uOut.x / 3.0), floor(uT * 40.0))), streak * 0.55 * uEra.y);
+    // the bottom head-switching strip: noisy and a little brighter
+    float strip = step(1.0 - vUv.y, 0.035);
+    c = mix(c, c * 0.6 + vec3(hash(vec2(floor(vUv.x * uOut.x / 2.0), floor(uT * 60.0)))) * 0.4, strip * 0.7 * uEra.y);
   }
   if (uEra.z > 0.0) {
     // hologram (future): coloured edges, a faint moving scan grid, a light sheen sweeping across,

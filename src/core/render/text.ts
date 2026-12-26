@@ -43,6 +43,8 @@ export const STYLES: Record<string, TextStyle> = {
   techMono: { font: "Space Mono", size: 0.05, color: "#9dffb0", background: "rgba(0,0,0,0.55)" },
   caption: { font: "Manrope", size: 0.045, color: "#ffffff", background: "rgba(0,0,0,0.6)" },
   sticker: { font: "Manrope", size: 0.06, color: "#111111", background: "#ffd166", uppercase: true },
+  // camcorder on-screen display: blocky mono capitals with a hard shadow, like a VCR's PLAY / date stamp
+  osd: { font: "Space Mono", size: 0.055, color: "#f4f4f4", uppercase: true, letterSpacing: 0.06, shadow: true },
 };
 
 type Unit = "line" | "word" | "letter";
