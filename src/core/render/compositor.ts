@@ -454,7 +454,7 @@ void main() {
       float far = hash(vec2(fi, 6.0));
       float disc = smoothstep(r, r * mix(0.55, 0.15, far), d);
       float rim = smoothstep(r * 0.98, r * 0.85, d) * (1.0 - smoothstep(r * 0.85, r * 0.6, d));
-      c += hue2rgb(uOv2.y + 0.08 * hash(vec2(fi, 5.0))) * (disc * 0.08 + rim * 0.04) * uOv2.x * lit;
+      c += hue2rgb(uOv2.y + 0.08 * hash(vec2(fi, 5.0))) * (disc * 0.11 + rim * 0.05) * uOv2.x * lit;
     }
   }
   if (uOv1.z > 0.0) {

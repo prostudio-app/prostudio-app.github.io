@@ -2,7 +2,7 @@
 Usage: python3 tests/make_quality_plan.py [template ids...]  (default: all 13 flagships)."""
 import json, pathlib, re, sys
 
-ids = sys.argv[1:] or re.findall(r'id: "(fx-[a-z-]+)"', pathlib.Path("src/core/templates/flagships.ts").read_text())
+ids = sys.argv[1:] or re.findall(r'id: "(fx-[a-z0-9-]+)"', pathlib.Path("src/core/templates/flagships.ts").read_text())
 setup = json.loads(pathlib.Path("tests/e2e/p9_acceptance.json").read_text())["steps"][:5]
 steps = setup + [
     {"eval": "location.hash = location.hash.replace(/\\/?$/, '/qa'); 'ok'"},

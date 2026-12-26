@@ -309,6 +309,86 @@
    "eval": "window.__qa.mp4()",
    "saveTo": "${SHOTS}/quality_fx-neon-pulse.mp4",
    "log": "video"
+  },
+  {
+   "eval": "window.__qa.run('fx-super8', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-super8",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-super8.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-super8_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-super8.mp4",
+   "log": "video"
+  },
+  {
+   "eval": "window.__qa.run('fx-tape-days', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-tape-days",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-tape-days.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-tape-days_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-tape-days.mp4",
+   "log": "video"
+  },
+  {
+   "eval": "window.__qa.run('fx-clean-cut', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-clean-cut",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-clean-cut.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-clean-cut_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-clean-cut.mp4",
+   "log": "video"
+  },
+  {
+   "eval": "window.__qa.run('fx-hologram', 15).catch(e => 'ERROR ' + e.message)",
+   "log": "quality fx-hologram",
+   "expect": "^PASS"
+  },
+  {
+   "eval": "window.__qa.sheet()",
+   "saveTo": "${SHOTS}/quality_fx-hologram.jpg",
+   "log": "contact sheet"
+  },
+  {
+   "eval": "window.__qa.worst()",
+   "saveTo": "${SHOTS}/quality_fx-hologram_worst.jpg",
+   "log": "worst preview/export pair"
+  },
+  {
+   "eval": "window.__qa.mp4()",
+   "saveTo": "${SHOTS}/quality_fx-hologram.mp4",
+   "log": "video"
   }
  ]
 }
