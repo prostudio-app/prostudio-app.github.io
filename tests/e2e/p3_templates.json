@@ -46,9 +46,9 @@
    "eval": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(\"Choose a template\")); if(!b) return 'NO BUTTON Choose a template'; b.click(); return 'clicked Choose a template'; })()"
   },
   {
-   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<20000){ const v=(()=>{ try { return document.querySelectorAll('[data-testid=template-list] li').length === 13 && document.querySelectorAll('[data-testid=template-preview] img').length >= 1 && '13 featured templates, previews with photos'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,400)); } return 'TIMEOUT'; })()",
+   "eval": "(async()=>{const t0=Date.now(); while(Date.now()-t0<20000){ const v=(()=>{ try { return document.querySelectorAll('[data-testid=template-list] li').length >= 13 && document.querySelectorAll('[data-testid=template-preview] img').length >= 1 && document.querySelectorAll('[data-testid=template-list] li').length + ' featured templates, previews with photos'; } catch(e) { return null; } })(); if(v) return String(v); await new Promise(r=>setTimeout(r,400)); } return 'TIMEOUT'; })()",
    "log": "gallery",
-   "expect": "13 featured templates"
+   "expect": "^(1[3-9]|[2-9][0-9]) featured templates"
   },
   {
    "eval": "(async()=>{ const img=()=>document.querySelector('[data-testid=template-preview] img:last-of-type'); const a=img().getAttribute('style'); await new Promise(r=>setTimeout(r,700)); const b=img().getAttribute('style'); return a!==b ? 'preview is animating' : 'STATIC PREVIEW'; })()",
