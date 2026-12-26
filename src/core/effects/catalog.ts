@@ -67,6 +67,13 @@ export const EFFECTS: Record<string, EffectSpec> = Object.fromEntries(([
     look: { options: ["natural", "tealOrange", "warmFilm", "vivid", "crisp", "moody", "pastel", "mono"], default: "natural" },
     amount: { min: 0, max: 1, default: 1 },
   } },
+  // per-picture auto-enhance + mood filter (added by the engine from each picture's analysis)
+  { name: "enhance", kind: "effect", label: "Auto enhance + mood filter", params: {
+    exp: { min: -1, max: 1, default: 0 }, black: { min: 0, max: 0.3, default: 0 }, white: { min: 0.7, max: 1, default: 1 },
+    wbR: { min: 0.7, max: 1.3, default: 1 }, wbG: { min: 0.7, max: 1.3, default: 1 }, wbB: { min: 0.7, max: 1.3, default: 1 },
+    vib: { min: -0.5, max: 0.6, default: 0 }, lift: { min: 0, max: 0.3, default: 0 }, moodAmt: { min: 0, max: 1, default: 0.7 },
+    mood: { options: ["golden", "night", "neon", "airy", "moody", "lush", "cool", "food", "portrait", "natural"], default: "natural" },
+  } },
   // text animations
   ...ANIMATION_NAMES.map((name) => ({ name, kind: "text" as const, label: TEXT_LABELS[name] ?? name.replace(/^text/, "").replace(/([A-Z])/g, " $1").trim().replace(/^./, (c) => c.toUpperCase()), params: {} })),
 ] as EffectSpec[]).map((e) => [e.name, e]));

@@ -14,6 +14,8 @@ import type { MediaAnalysis } from "../analysis/analyze";
 import type { SceneDef, TemplateDef } from "../templates/schema";
 import { MOTIONS, followMotion } from "../templates/motion";
 import { withDefaults } from "../effects/catalog";
+import { enhanceFor, moodOf, type Mood } from "../look/mood";
+import type { Tone } from "../analysis/stats";
 
 export interface AdaptMedia {
   id: string;
@@ -346,7 +348,9 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
       id: `c${k + 1}`, assetId: m.id, startMs, durationMs, source: { inMs, speed }, fit: "cover", focal,
       keyframes: structuredClone(MOTIONS[motion] ?? {}),
       effects: [...shared, ...(ins.def.effects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) })),
-        ...(m.kind === "image" ? (t.imageEffects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) })) : [])],
+        ...(m.kind === "image" ? (t.imageEffects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) })) : []),
+        // auto-enhance + a filter matched to the picture's mood (from its analysis), under the template's grade
+        ...(m.analysis?.tone ? [enhanceEffect(m.analysis.tone, m.analysis.mood ?? moodOf(m.analysis.tone, m.analysis.category, m.analysis.faces.count), t.enhanceStrength ?? 1)] : [])],
       sceneId: ins.instanceId,
     };
     main.clips.push(clip);
@@ -409,4 +413,11 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
   if (fx.length) tl.tracks.push({ id: "fx", kind: "overlay", clips: fx });
 
   return { timeline: tl, plan, durationMs: total };
+}
+
+/** The per-clip "enhance" effect: staged auto-enhance + the mood filter for this picture. */
+export function enhanceEffect(tone: Tone, mood: Mood, strength = 1): EffectRef {
+  const e = enhanceFor(tone, mood, strength);
+  const r = (v: number) => Math.round(v * 1000) / 1000;
+  return { type: "enhance", params: { exp: r(e.exp), black: r(e.black), white: r(e.white), wbR: r(e.wbR), wbG: r(e.wbG), wbB: r(e.wbB), vib: r(e.vib), lift: r(e.lift), moodAmt: r(e.moodAmt), mood } };
 }

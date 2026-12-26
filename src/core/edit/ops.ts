@@ -320,3 +320,13 @@ export function setBox(tl0: Timeline, clipId: string, box: NonNullable<Clip["box
   c.box = { w, h, x: Math.max(0, Math.min(1 - w, box.x)), y: Math.max(0, Math.min(1 - h, box.y)) };
   return tl;
 }
+
+/** Change a clip's mood filter (mood and/or strength), or remove auto-enhance with null. */
+export function setMoodFilter(tl0: Timeline, clipId: string, patch: { mood?: string; moodAmt?: number } | null): Timeline {
+  const tl = clone(tl0), c = findClip(tl, clipId);
+  if (patch === null) { c.effects = c.effects.filter((e) => e.type !== "enhance"); return tl; }
+  const e = c.effects.find((x) => x.type === "enhance");
+  if (e) e.params = { ...e.params, ...patch };
+  else c.effects.push({ type: "enhance", params: { exp: 0, black: 0, white: 1, wbR: 1, wbG: 1, wbB: 1, vib: 0, lift: 0, moodAmt: 0.7, mood: "natural", ...patch } });
+  return tl;
+}

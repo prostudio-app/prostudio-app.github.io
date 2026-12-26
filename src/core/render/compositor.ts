@@ -16,6 +16,7 @@ import { activeAt, cropWindow, poseAt, sourceTimeMs, valueAt, type ClipPose } fr
 import { LOOKS } from "./looks";
 import type { MediaSource, SubjectMaskData } from "./media-source";
 import { drawText, ensureFont } from "./text";
+import { MOOD_LOOKS, type Mood } from "../look/mood";
 
 const VS = `#version 300 es
 out vec2 vUv;
@@ -41,6 +42,12 @@ uniform vec4 uWin;        // crop window centre (xy) and size (zw) in media UV
 uniform vec3 uRot;        // rotation (rad), rotationY (rad), opacity
 uniform float uBlur;      // 0..1
 uniform vec4 uGa;         // exposure, contrast, saturation, temperature
+uniform vec4 uE1;         // auto-enhance: exposure (stops), black point, white point, vibrance
+uniform vec4 uE2;         // white-balance gains rgb, shadow lift
+uniform vec4 uM1;         // mood look: shadow tint rgb, strength
+uniform vec4 uM2;         // mood look: highlight tint rgb, (unused)
+uniform vec2 uM3;         // mood look: saturation, contrast
+uniform float uEnh;       // 1 when the clip has an enhance step
 uniform vec4 uGb;         // tint, fade, split, amount
 uniform vec3 uSh;         // shadow tint
 uniform vec3 uHi;         // highlight tint
@@ -85,6 +92,25 @@ vec3 media(vec2 uv) {
     col = acc / 17.0;
   }
   return col;
+}
+// per-picture auto-enhance + mood look (before the template's grade), in the usual order:
+// white balance → exposure → levels → shadow lift → vibrance (skin protected) → mood split-tone
+vec3 enhance(vec3 c) {
+  if (uEnh < 0.5) return c;
+  c = c * uE2.rgb * exp2(uE1.x);
+  c = clamp((c - uE1.y) / max(0.05, uE1.z - uE1.y), 0.0, 1.0);
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c += uE2.w * (1.0 - smoothstep(0.0, 0.45, l)) * (1.0 - c);
+  float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = mx - mn;
+  // skin: warm hues with red > green > blue in moderate saturation keep their natural colour
+  float skin = step(c.b, c.g) * step(c.g, c.r) * smoothstep(0.05, 0.15, sat) * (1.0 - smoothstep(0.35, 0.6, sat));
+  l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(l), c, 1.0 + uE1.w * (1.0 - sat) * (1.0 - 0.75 * skin));
+  l = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+  c += uM1.w * (uM1.rgb * (1.0 - smoothstep(0.0, 0.55, l)) + uM2.rgb * smoothstep(0.45, 1.0, l));
+  c = mix(vec3(l), c, mix(1.0, uM3.x, uM1.w));
+  c = (c - 0.5) * mix(1.0, uM3.y, uM1.w) + 0.5;
+  return clamp(c, 0.0, 1.0);
 }
 vec3 grade(vec3 c) {
   vec3 g = c * exp2(uGa.x);
@@ -151,11 +177,11 @@ void main() {
   } else {
     col = media(mapUv(p));
   }
-  col = grade(col);
+  col = grade(enhance(col));
   if (uFx5.x > 0.0) {
     // cinematic glow: bright parts bleed light around them
     vec2 uv0 = mapUv(p); vec3 b = vec3(0.0);
-    for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; vec2 o2 = vec2(cos(a), sin(a)) * (i < 6 ? 0.01 : 0.022); b += max(grade(tap(uv0 + o2)) - 0.55, 0.0); }
+    for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; vec2 o2 = vec2(cos(a), sin(a)) * (i < 6 ? 0.01 : 0.022); b += max(grade(enhance(tap(uv0 + o2))) - 0.55, 0.0); }
     col += b / 12.0 * uFx5.x * 2.2;
   }
   if (uFx2.z > 0.0) {
@@ -520,6 +546,8 @@ export class Compositor {
     const fx = new Map<string, EffectRef>(clip.effects.map((e) => [e.type, e]));
     const grade = fx.get("grade");
     const look = LOOKS[String(grade?.params.look ?? "natural")] ?? LOOKS.natural;
+    const enh = fx.get("enhance");
+    const moodLook = MOOD_LOOKS[String(enh?.params.mood ?? "natural") as Mood] ?? MOOD_LOOKS.natural;
     const amount = num(grade?.params.amount, grade ? 1 : 0);
     // motion blur follows how fast the frame is moving right now
     const ahead = poseAt(clip.keyframes, Math.min(1, local + 0.02));
@@ -530,6 +558,13 @@ export class Compositor {
     this.draw(this.progs.clip, target.fbo, [this.mediaTex[slot], this.maskTex[slot]], (u) => {
       gl.uniform1i(u("uTex"), 0);
       gl.uniform1i(u("uMask"), 1);
+      const ep = enh?.params ?? {};
+      gl.uniform1f(u("uEnh"), enh ? 1 : 0);
+      gl.uniform4f(u("uE1"), num(ep.exp, 0), num(ep.black, 0), num(ep.white, 1), num(ep.vib, 0));
+      gl.uniform4f(u("uE2"), num(ep.wbR, 1), num(ep.wbG, 1), num(ep.wbB, 1), num(ep.lift, 0));
+      gl.uniform4f(u("uM1"), moodLook.shadow[0], moodLook.shadow[1], moodLook.shadow[2], num(ep.moodAmt, 0));
+      gl.uniform4f(u("uM2"), moodLook.high[0], moodLook.high[1], moodLook.high[2], 0);
+      gl.uniform2f(u("uM3"), moodLook.sat, moodLook.contrast);
       gl.uniform1f(u("uHasMask"), hasMask ? 1 : 0);
       gl.uniform4f(u("uFx4"), num(fx.get("parallax3d")?.params.depth, 0), num(fx.get("bgBlur")?.params.amount, 0), num(fx.get("depthFog")?.params.amount, 0), num(fx.get("subjectShadow")?.params.amount, 0));
       gl.uniform2f(u("uFx5"), num(fx.get("glow")?.params.amount, 0), local);

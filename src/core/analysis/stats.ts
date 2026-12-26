@@ -162,3 +162,22 @@ export function bestMoments(
   }
   return out;
 }
+
+/** Tonal facts of a picture for auto-enhance and mood: luma percentiles, mean colour, saturation. */
+export interface Tone { lo: number; mid: number; hi: number; r: number; g: number; b: number; sat: number }
+
+export function toneStats(rgba: ArrayLike<number>): Tone {
+  const hist = new Uint32Array(256);
+  let r = 0, g = 0, b = 0, sat = 0, n = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    const R = rgba[i], G = rgba[i + 1], B = rgba[i + 2];
+    hist[Math.round(0.299 * R + 0.587 * G + 0.114 * B)]++;
+    r += R; g += G; b += B;
+    const mx = Math.max(R, G, B), mn = Math.min(R, G, B);
+    sat += mx ? (mx - mn) / mx : 0;
+    n++;
+  }
+  const pct = (p: number) => { let acc = 0; const want = p * n; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= want) return v / 255; } return 1; };
+  const k = n ? 1 / (n * 255) : 0;
+  return { lo: pct(0.02), mid: pct(0.5), hi: pct(0.98), r: r * k, g: g * k, b: b * k, sat: n ? sat / n : 0 };
+}

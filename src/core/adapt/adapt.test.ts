@@ -295,3 +295,20 @@ describe("keep my order", () => {
     expect(validateTimeline(r.timeline)).toEqual([]);
   });
 });
+
+describe("mood filters in the edit", () => {
+  it("adds an enhance step matched to each picture's mood, scaled by the template", () => {
+    const tone = { lo: 0.1, mid: 0.4, hi: 0.9, r: 0.62, g: 0.45, b: 0.3, sat: 0.5 }; // warm: golden light
+    const media = tenAndFive().map((m, i) => (i % 2 ? { ...m, analysis: { ...(m.analysis ?? {}), tone, mood: "golden" } } as typeof m : m));
+    const r = adaptTemplate(templateById("fx-golden-hour")!, media, { output: out });
+    const withEnh = r.timeline.tracks[0].clips.filter((c) => c.effects.some((e) => e.type === "enhance"));
+    expect(withEnh.length).toBeGreaterThan(0);
+    for (const c of withEnh) {
+      const e = c.effects.find((x) => x.type === "enhance")!;
+      expect(e.params.mood).toBe("golden");
+      expect([e.params.wbR, e.params.wbG, e.params.wbB]).toEqual([1, 1, 1]); // golden keeps its warmth
+      expect(media.find((m) => m.id === c.assetId)!.analysis?.tone).toBeTruthy();
+    }
+    expect(validateTimeline(r.timeline)).toEqual([]);
+  });
+});

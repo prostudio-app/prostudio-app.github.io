@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEven
 import type { MediaItem, Project } from "../../core/storage/projects";
 import type { Clip, Timeline } from "../../core/schema/timeline";
 import { timelineDurationMs } from "../../core/schema/timeline";
-import { History, addAudio, addGenerator, addOverlay, addText, deleteClip, moveClip, moveClipStart, removeKeyframe, replaceMedia, setBox, setFades, setKeyframe, setLook, setMotion, setSpeed, setText, setTextStyle, setTransition, setVolume, splitClip, toggleEffect, trimClip } from "../../core/edit/ops";
+import { History, addAudio, addGenerator, addOverlay, addText, deleteClip, moveClip, moveClipStart, removeKeyframe, replaceMedia, setBox, setFades, setKeyframe, setLook, setMoodFilter, setMotion, setSpeed, setText, setTextStyle, setTransition, setVolume, splitClip, toggleEffect, trimClip } from "../../core/edit/ops";
 import { FONTS, STYLES as TEXT_STYLES, resolveStyle } from "../../core/render/text";
 import { poseAt } from "../../core/render/timeline-math";
+import { MOODS, MOOD_LABELS } from "../../core/look/mood";
 import { EFFECTS } from "../../core/effects/catalog";
 import { MOTIONS } from "../../core/templates/motion";
 import { LOOKS } from "../../core/render/looks";
@@ -16,7 +17,7 @@ import { Player } from "../components/Player";
 import { assetBlobFor, soundSources } from "../edit";
 
 const TRANSITIONS = ["cut", ...Object.values(EFFECTS).filter((e) => e.kind === "transition" && e.name !== "cut").map((e) => e.name)];
-const CLIP_FX = ["parallax3d", "bgBlur", "depthFog", "subjectShadow", "glow", "lensFlare", "particles", "bokeh", "motionBlur", "directionalBlur", "rgbSplit", "filmGrain", "dust", "vintage", "vignette", "lightLeakOverlay", "letterbox", "parallax", "splitScreen", "freeze"];
+const CLIP_FX = [/* enhance has its own control */ "parallax3d", "bgBlur", "depthFog", "subjectShadow", "glow", "lensFlare", "particles", "bokeh", "motionBlur", "directionalBlur", "rgbSplit", "filmGrain", "dust", "vintage", "vignette", "lightLeakOverlay", "letterbox", "parallax", "splitScreen", "freeze"];
 const TEXT_ANIMS = Object.values(EFFECTS).filter((e) => e.kind === "text").map((e) => e.name);
 const STYLES = Object.keys(TEXT_STYLES);
 const GENERATORS = ["particles", "confetti", "bokeh", "lensFlare", "lightSweep", "dust"] as const;
@@ -246,6 +247,20 @@ export function EditorScreen({ id }: { id: string }) {
                 {Object.keys(LOOKS).map((l) => <option key={l} value={l}>{label(l)}</option>)}
               </select>
               <button className="ml-2 text-xs text-accent2" onClick={() => commit(setLook(tl, null, String(selClip.effects.find((e) => e.type === "grade")?.params.look ?? "natural")))}>Apply to all</button>
+            </Row>
+            <Row label="Mood filter">
+              {(() => {
+                const en = selClip.effects.find((x) => x.type === "enhance");
+                return (<>
+                  <select className="sel" data-testid="mood-select" value={en ? String(en.params.mood) : "off"}
+                    onChange={(e) => commit(setMoodFilter(tl, selClip.id, e.target.value === "off" ? null : { mood: e.target.value }))}>
+                    <option value="off">Off (as shot)</option>
+                    {MOODS.map((m) => <option key={m} value={m}>{MOOD_LABELS[m]}</option>)}
+                  </select>
+                  {en && <input type="range" min={0} max={1} step={0.05} defaultValue={Number(en.params.moodAmt ?? 0.7)} key={`m${selClip.id}`} aria-label="Mood filter strength" className="ml-2 w-24 accent-accent"
+                    onPointerUp={(e) => commit(setMoodFilter(tl, selClip.id, { moodAmt: Number((e.target as HTMLInputElement).value) }))} />}
+                </>);
+              })()}
             </Row>
             {tl.assets[selClip.assetId ?? ""]?.kind === "video" && (
               <Row label="Speed">
