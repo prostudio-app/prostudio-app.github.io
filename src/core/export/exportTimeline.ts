@@ -56,7 +56,8 @@ export async function exportTimeline(tl: Timeline, assets: (id: string) => Promi
 
   const canvas = new OffscreenCanvas(size.width, size.height);
   const comp = new Compositor(canvas, size.width, size.height);
-  const blobMedia = new BlobMediaSource(assets, Math.max(size.width, size.height));
+  // decoded to fill this frame with zoom headroom (not just matched to its long edge): sharp pictures
+  const blobMedia = new BlobMediaSource(assets, Math.max(size.width, size.height), size);
   // time spent reading frames (decode + resize), kept apart from drawing and encoding
   const timing = { read: 0, draw: 0, capture: 0, encode: 0 };
   const media: typeof blobMedia = Object.assign(Object.create(Object.getPrototypeOf(blobMedia)), blobMedia, {
@@ -66,7 +67,7 @@ export async function exportTimeline(tl: Timeline, assets: (id: string) => Promi
   });
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
   // frames are captured from the canvas here (not inside the library) so capture and encoding are timed apart
-  const video = new VideoSampleSource({ codec, bitrate: quality === "4K" || quality === "2K" ? QUALITY_VERY_HIGH : QUALITY_HIGH, keyFrameInterval: 2 });
+  const video = new VideoSampleSource({ codec, bitrate: quality === "720p" ? QUALITY_HIGH : QUALITY_VERY_HIGH, keyFrameInterval: 2 }); // 1080p+ at very high bitrate: crisp detail survives compression
   output.addVideoTrack(video, { frameRate: opts.fps });
   let audioSrc: AudioBufferSource | null = null;
   if (opts.audio) {

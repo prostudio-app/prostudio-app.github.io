@@ -335,8 +335,18 @@ uniform float uHasText;
 uniform vec4 uOv1;   // lens flare amount, flare hue, particles amount, particles hue
 uniform vec4 uOv2;   // bokeh amount, bokeh hue, dust amount, vintage amount
 uniform float uT;    // seconds
+uniform float uSharp; // clarity: unsharp mask strength on the finished picture
 void main() {
-  vec3 c = texture(uSrc, vec2(vUv.x, 1.0 - vUv.y)).rgb; // framebuffer rows are bottom-up
+  vec2 suv = vec2(vUv.x, 1.0 - vUv.y); // framebuffer rows are bottom-up
+  vec3 c = texture(uSrc, suv).rgb;
+  if (uSharp > 0.0) {
+    // clarity: lift fine detail lost to resizing and compression (luma-only, clamped against halos)
+    vec2 px = 1.0 / uOut;
+    vec3 blur = (texture(uSrc, suv + vec2(px.x, 0.0)).rgb + texture(uSrc, suv - vec2(px.x, 0.0)).rgb
+               + texture(uSrc, suv + vec2(0.0, px.y)).rgb + texture(uSrc, suv - vec2(0.0, px.y)).rgb) * 0.25;
+    float d = dot(c - blur, vec3(0.299, 0.587, 0.114));
+    c = clamp(c + vec3(clamp(d * uSharp * 2.0, -0.08, 0.08)), 0.0, 1.0);
+  }
   float oa = uOut.x / uOut.y;
   vec2 P = vUv * vec2(oa, 1.0);
   if (uOv2.w > 0.0) {
@@ -402,6 +412,8 @@ export class Compositor {
   private progs: { clip: WebGLProgram; trans: WebGLProgram; final: WebGLProgram; over: WebGLProgram };
   private overTex: WebGLTexture | null = null;
   private overUploaded: TexImageSource | null = null;
+  /** clarity: unsharp-mask strength of the final picture (0 = off) */
+  sharpen = 0.35;
   private targets: Target[];
   private mediaTex: [WebGLTexture, WebGLTexture];
   private maskTex: [WebGLTexture, WebGLTexture];
@@ -550,6 +562,10 @@ export class Compositor {
     this.uploaded[slot] = still ? image : null;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    // photos get mipmaps (made once, they're cached): shrinking a big photo stays smooth and detailed
+    // instead of shimmering; video frames change every frame, so they keep plain linear filtering
+    if (still) { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }
+    else gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   }
 
   /** Wait until the GPU has finished the frame (export timing: otherwise drawing is billed to encoding). */
@@ -684,6 +700,7 @@ export class Compositor {
       gl.uniform4f(u("uOv1"), amt("lensFlare"), num(ov.get("lensFlare")?.params.hue, 35) / 360, amt("particles"), num(ov.get("particles")?.params.hue, 45) / 360);
       gl.uniform4f(u("uOv2"), amt("bokeh"), num(ov.get("bokeh")?.params.hue, 30) / 360, amt("dust"), num(ov.get("vintage")?.params.amount, 0));
       gl.uniform1f(u("uT"), timeMs / 1000);
+      gl.uniform1f(u("uSharp"), this.sharpen);
     });
   }
 
