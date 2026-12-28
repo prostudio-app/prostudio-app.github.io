@@ -22,6 +22,7 @@ import { href } from "../router";
  * Driven by tests/e2e/p10_quality.json through window.__qa.
  */
 let worstPair = "";
+let stripInfo = "";
 let frameProbe = "";
 interface QaResult { template: string; checks: { n: number; ok: boolean; what: string }[]; seconds: number; exportSec: number; timing: string; sheet: string; mp4: Blob }
 
@@ -195,6 +196,29 @@ async function check(projectId: string, templateId: string, seconds: number): Pr
     frameProbe = offs.join(", ");
     add(8, Math.max(...diffs) < 12, `export matches preview at 8 points: ${diffs.map((d) => d.toFixed(1)).join(", ")} / 255 · worst point vs preview frames: ${frameProbe}`);
 
+    // 10: no breaks: every exported frame in order; a sudden jump that is neither at a cut nor inside a
+    // transition counts as a break (beat pops, too-fast moves, effects popping in)
+    {
+      const frameMs = 1000 / fps;
+      const inTr = (ms: number) => tl.transitions.some((x) => { const to = main.find((c) => c.id === x.toClipId); return to && ms >= to.startMs - frameMs && ms <= to.startMs + x.durationMs + frameMs; });
+      const atCut = (ms: number) => main.some((c) => Math.abs(c.startMs - ms) <= frameMs * 1.01);
+      const seq = new CanvasSink(vtrack, { width: 90, height: 160, fit: "fill", poolSize: 2 });
+      let prevB: Float64Array | null = null;
+      const steadyD: { ms: number; d: number }[] = [];
+      for await (const wc of seq.canvases()) {
+        const ms = wc.timestamp * 1000;
+        const b = blocks(wc.canvas as unknown as CanvasImageSource, 90, 160);
+        if (prevB && !inTr(ms) && !atCut(ms)) steadyD.push({ ms, d: diff(prevB, b) });
+        prevB = b;
+      }
+      const sorted = steadyD.map((x) => x.d).sort((a2, b2) => a2 - b2);
+      const med = sorted[Math.floor(sorted.length / 2)] ?? 0;
+      const limit = Math.max(6, med * 5);
+      const breaks = steadyD.filter((x) => x.d > limit);
+      const rate = tl.transitions.length / (dur / 1000);
+      add(10, breaks.length <= 1 && rate <= 0.8, `${breaks.length} breaks (frame jumps over ${limit.toFixed(1)} outside cuts and transitions)${breaks.length ? ": " + breaks.slice(0, 6).map((x) => (x.ms / 1000).toFixed(2) + "s=" + x.d.toFixed(1)).join(", ") : ""}; ${rate.toFixed(2)} transitions per second (most cuts are clean cuts)`);
+    }
+
     // 9: contact sheet (12 frames from the export) for a person to judge
     const sheet = document.createElement("canvas"), cw = 180, ch = Math.round(180 * H / W);
     sheet.width = cw * 6; sheet.height = ch * 2 + 28;
@@ -214,7 +238,7 @@ async function check(projectId: string, templateId: string, seconds: number): Pr
   }
 }
 
-declare global { interface Window { __qa?: { run: (templateId: string, seconds?: number) => Promise<string>; sheet: () => string; worst: () => string; mp4: () => Promise<string>; makeClip: (n: number, seconds?: number) => Promise<string>; perf: (templateId: string, seconds?: number) => Promise<string>; clarity: (templateId: string, seconds?: number) => Promise<string> } } }
+declare global { interface Window { __qa?: { run: (templateId: string, seconds?: number) => Promise<string>; sheet: () => string; worst: () => string; mp4: () => Promise<string>; makeClip: (n: number, seconds?: number) => Promise<string>; perf: (templateId: string, seconds?: number) => Promise<string>; clarity: (templateId: string, seconds?: number) => Promise<string>; smooth: (templateId: string, seconds?: number, era?: string) => Promise<string>; strip: (templateId: string, fromMs: number, count?: number, seconds?: number) => Promise<string>; stripInfo: () => string } } }
 
 export function QA({ id }: { id: string }) {
   const [log, setLog] = useState<string[]>([]);
@@ -246,18 +270,98 @@ export function QA({ id }: { id: string }) {
           ["no text", variant((t) => { t.tracks = t.tracks.filter((x) => x.kind !== "text"); })],
           ["no overlays", variant((t) => { t.tracks = t.tracks.filter((x) => x.kind !== "overlay"); })],
           ["bare (grade only)", variant((t) => { t.transitions = []; t.tracks = [t.tracks[0]]; t.tracks[0].clips.forEach((c) => { c.effects = c.effects.filter((e) => e.type === "grade"); }); })],
+          // v3 parts, one at a time
+          ["no mood filter", variant((t) => t.tracks[0].clips.forEach((c) => { c.effects = c.effects.filter((e) => e.type !== "enhance"); }))],
+          ["no handheld / beat pulse", variant((t) => t.tracks[0].clips.forEach((c) => { c.effects = c.effects.filter((e) => e.type !== "handheld" && e.type !== "beatPulse"); }))],
+          ["no era look", variant((t) => t.tracks[0].clips.forEach((c) => { c.effects = c.effects.filter((e) => !["film", "vhs", "holo"].includes(e.type)); }))],
+          ["no sharpening", tl],
+          ["old decode size", tl],
         ];
         const out: string[] = [];
         try {
-          for (const [name, t] of variants) {
-            await comp.render(t, 0, src, true); comp.finish(); // warm up (decode, fonts, shaders)
-            let ms = 0;
-            for (let i = 0; i < 48; i++) { const at = Math.round((dur * (i + 0.5)) / 48); await comp.render(t, at, src, true); const a = performance.now(); comp.finish(); ms += performance.now() - a; }
-            out.push(`${name}: ${(ms / 48).toFixed(0)} ms/frame GPU`);
-          }
+          const oldSrc = new BlobMediaSource(assetBlobFor(media), 1280);
+          try {
+            for (const [name, t] of variants) {
+              comp.sharpen = name === "no sharpening" ? 0 : 0.35;
+              const s = name === "old decode size" ? oldSrc : src;
+              await comp.render(t, 0, s, true); comp.finish(); // warm up (decode, fonts, shaders)
+              let ms = 0;
+              // whole frame time (CPU drawing work + GPU), as a phone would spend it
+              for (let i = 0; i < 48; i++) { const at = Math.round((dur * (i + 0.5)) / 48); const a = performance.now(); await comp.render(t, at, s, true); comp.finish(); ms += performance.now() - a; }
+              out.push(`${name}: ${(ms / 48).toFixed(0)} ms/frame`);
+            }
+          } finally { oldSrc.dispose(); }
         } finally { src.dispose(); comp.destroy(); }
         return out.join(" | ");
       },
+      // smoothness: every frame of the edit in order (24 fps, 360x640); a "break" is a sudden jump
+      // between two frames that is neither at a cut nor inside a transition, with what was going on
+      async smooth(templateId: string, seconds = 15, era?: string) {
+        const project = await store.getProject(id);
+        const media = await store.listMedia(id);
+        const { project: p } = await generateEdit(project!, media, { templateId, seed: 1, pins: {}, includeAll: false, title: "Summer Story", outro: "See you soon", durationMs: seconds * 1000, ...(era ? { era: era as never } : {}) });
+        const tl = p.timeline, W = 360, H = 640, fps = 24, frame = 1000 / fps;
+        const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
+        const comp = new Compositor(canvas, W, H);
+        const src = new BlobMediaSource(assetBlobFor(media), 640, { width: W, height: H });
+        const dur = timelineDurationMs(tl), n = Math.round((dur / 1000) * fps);
+        const main = tl.tracks[0].clips;
+        const inTransition = (ms: number) => tl.transitions.some((x) => { const to = main.find((c) => c.id === x.toClipId); return to && ms >= to.startMs - frame && ms <= to.startMs + x.durationMs + frame; });
+        const atCut = (ms: number) => main.some((c) => Math.abs(c.startMs - ms) <= frame * 1.01);
+        const diffs: { ms: number; d: number; steady: boolean }[] = [];
+        let prev: Float64Array | null = null;
+        try {
+          for (let i = 0; i < n; i++) {
+            const ms = i * frame;
+            await comp.render(tl, ms, src, true);
+            const b = blocks(canvas, W, H);
+            if (prev) diffs.push({ ms, d: diff(prev, b), steady: !inTransition(ms) && !atCut(ms) });
+            prev = b;
+          }
+        } finally { src.dispose(); comp.destroy(); }
+        const steady = diffs.filter((x) => x.steady).map((x) => x.d).sort((a, b) => a - b);
+        const med = steady[Math.floor(steady.length / 2)] ?? 0;
+        const limit = Math.max(6, med * 5);
+        const beats = tl.music?.beatsMs ?? [];
+        const texts = tl.tracks.filter((t) => t.kind === "text").flatMap((t) => t.clips);
+        const why = (ms: number) => {
+          const w: string[] = [];
+          if (beats.some((b) => ms - b >= 0 && ms - b < frame * 1.5)) w.push("beat");
+          if (texts.some((t) => Math.abs(t.startMs - ms) < frame * 2 || Math.abs(t.startMs + t.durationMs - ms) < frame * 2)) w.push("text in/out");
+          const c = main.find((x) => ms >= x.startMs && ms < x.startMs + x.durationMs);
+          if (c) w.push(c.effects.filter((e) => !["grade", "enhance"].includes(e.type)).map((e) => e.type).join("+") || "no fx");
+          return w.join(", ");
+        };
+        const breaks = diffs.filter((x) => x.steady && x.d > limit);
+        const trans = diffs.filter((x) => !x.steady).map((x) => x.d);
+        return `smooth ${templateId}${era ? " (" + era + ")" : ""}: ${n} frames, steady median ${med.toFixed(1)}, ${breaks.length} breaks over ${limit.toFixed(1)}` +
+          (breaks.length ? ": " + breaks.slice(0, 12).map((x) => `${(x.ms / 1000).toFixed(2)}s=${x.d.toFixed(1)} [${why(x.ms)}]`).join("; ") : "") +
+          ` | transition frames max ${Math.max(0, ...trans).toFixed(1)}, ${tl.transitions.length} transitions in ${(dur / 1000).toFixed(0)}s (${(tl.transitions.length / (dur / 1000)).toFixed(2)}/s)`;
+      },
+      // a strip of consecutive frames (for looking at a break): 360x640 each, JPEG base64
+      async strip(templateId: string, fromMs: number, count = 8, seconds = 15) {
+        const project = await store.getProject(id);
+        const media = await store.listMedia(id);
+        const { project: p } = await generateEdit(project!, media, { templateId, seed: 1, pins: {}, includeAll: false, title: "Summer Story", outro: "See you soon", durationMs: seconds * 1000 });
+        const W = 360, H = 640, frame = 1000 / 24;
+        const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
+        const comp = new Compositor(canvas, W, H);
+        const src = new BlobMediaSource(assetBlobFor(media), 640, { width: W, height: H });
+        const sheet = document.createElement("canvas"); sheet.width = 180 * count; sheet.height = 340;
+        const g = sheet.getContext("2d")!;
+        try {
+          for (let i = 0; i < count; i++) {
+            const ms = Math.round(fromMs / frame + i) * frame;
+            await comp.render(p.timeline, ms, src, true);
+            g.drawImage(canvas, i * 180, 0, 180, 320);
+            g.fillStyle = "#fff"; g.font = "12px sans-serif"; g.fillText(`${(ms / 1000).toFixed(3)}s`, i * 180 + 4, 335);
+          }
+        } finally { src.dispose(); comp.destroy(); }
+        const clip = p.timeline.tracks[0].clips.find((c) => fromMs >= c.startMs && fromMs < c.startMs + c.durationMs);
+        stripInfo = clip ? `${clip.id} ${clip.startMs}-${clip.startMs + clip.durationMs}ms ${p.timeline.assets[clip.assetId!]?.kind} keyframes=${JSON.stringify(clip.keyframes)} speed=${JSON.stringify(clip.source.speed)} fx=${clip.effects.map((e) => e.type).join(",")}` : "";
+        return sheet.toDataURL("image/jpeg", 0.85).split(",")[1];
+      },
+      stripInfo: () => stripInfo,
       // clarity A/B: the same 12 frames at 1080p drawn the old way (long-edge decode, no sharpening)
       // and the new way (decode to fill the frame with zoom headroom + sharpening); score = mean
       // squared Laplacian of luma (fine-detail energy, higher = sharper)
