@@ -14,6 +14,7 @@ import type { MediaAnalysis } from "../analysis/analyze";
 import type { SceneDef, TemplateDef } from "../templates/schema";
 import { MOTIONS, followMotion } from "../templates/motion";
 import { withDefaults } from "../effects/catalog";
+import type { Keyframes } from "../schema/timeline";
 import { enhanceFor, moodOf, type Mood } from "../look/mood";
 import type { Tone } from "../analysis/stats";
 
@@ -181,7 +182,10 @@ function directionOf(c: Clip): string | null {
  */
 function pickTransition(pal: { calm: string[]; impact: string[] }, def: SceneDef, prev: Clip, next: Clip, nextMedia: AdaptMedia, prevMedia: AdaptMedia, used: string[], seed: number, k: number): string {
   const impact = def.role === "hero" || def.role === "burst" || def.role === "closer";
-  const pool = impact ? pal.impact : pal.calm;
+  // calm moments use the edit's two signature transitions (alternating), so the edit has one
+  // consistent visual language; impact moments draw from the impact palette
+  const sig = pal.calm.filter((x) => x !== "cut");
+  const pool = impact ? pal.impact : [sig[Math.floor(jitter(seed, "sigA", "") * sig.length) % sig.length], sig[(Math.floor(jitter(seed, "sigA", "") * sig.length) + 1) % sig.length]].filter(Boolean);
   const last = used[used.length - 1];
   const sameSpot = Math.hypot(prev.focal.x - next.focal.x, prev.focal.y - next.focal.y) < 0.08 && prevMedia.kind === nextMedia.kind;
   if (sameSpot && pool.includes("matchCut") && last !== "matchCut") return "matchCut";
@@ -257,11 +261,32 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
   // a chosen length is hit exactly: the closing scene runs to the very end
   if (target !== undefined) bounds[bounds.length - 1] = Math.max(bounds[bounds.length - 2] + 300, target);
   const total = bounds[bounds.length - 1];
-  // with a palette, every cut gets a transition: half a beat into fast scenes, ~0.75 beat otherwise
-  const transBeats = (ins: Instance) => ins.def.transitionIn?.beats ?? (t.transitionPalette ? (ins.def.beats <= 2 ? 0.5 : 0.75) : 0);
+  // cuts that land on (or within half a beat of) a drop in the music
+  const dropCuts = new Set<number>();
+  for (const d of opts.dropsMs ?? []) {
+    let best = -1, bestD = Infinity;
+    for (let k = 1; k < instances.length; k++) { const dd = Math.abs(bounds[k] - d); if (dd < bestD) { bestD = dd; best = k; } }
+    // "at the drop" = the nearest cut within half a beat (the QA check uses the same rule)
+    if (best > 0 && bestD <= beatMs / 2 + 1) dropCuts.add(best);
+  }
+  // Restraint (v3.1, user: "breaking mix of transitions"): with a palette, most cuts are clean cuts on
+  // the beat, as in professional and social edits. A transition is used only where the edit changes
+  // section, at a music drop, into the hero or closing scene, or on every 4th cut of a long run, and
+  // never within 1.5 s of the previous one (drops excepted).
+  const structural = new Set<number>();
+  {
+    let lastAt = -Infinity, run = 0;
+    for (let k = 1; k < instances.length; k++) {
+      const prev = instances[k - 1].def, cur = instances[k].def;
+      run = cur.id === prev.id ? run + 1 : 0;
+      const key = dropCuts.has(k) || cur.id !== prev.id || cur.role === "hero" || cur.role === "closer" || (run > 0 && run % 4 === 0);
+      if (key && (dropCuts.has(k) || bounds[k] - lastAt >= 1500)) { structural.add(k); lastAt = bounds[k]; }
+    }
+  }
+  const transBeats = (ins: Instance, k: number) => ins.def.transitionIn?.beats ?? (t.transitionPalette ? (structural.has(k) ? (ins.def.beats <= 2 ? 0.5 : 0.75) : 0) : 0);
   const halfT = instances.map((ins, k) => {
-    if (k === 0 || !transBeats(ins)) return 0;
-    const want = Math.round((beatTime(transBeats(ins)) - beatTime(0)) / 2);
+    if (k === 0 || !transBeats(ins, k)) return 0;
+    const want = Math.round((beatTime(transBeats(ins, k)) - beatTime(0)) / 2);
     // never longer than a third of either neighbouring scene (short scenes in short edits)
     return Math.max(0, Math.min(want, Math.floor((bounds[k] - bounds[k - 1]) / 3), Math.floor((bounds[k + 1] - bounds[k]) / 3)));
   });
@@ -321,14 +346,6 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
   const enhanceStrength = (t.enhanceStrength ?? 1) * (eraFx?.enhance ?? 1);
   let flip = false;
   const usedTransitions: string[] = [];
-  // cuts that land on (or within a beat of) a drop in the music
-  const dropCuts = new Set<number>();
-  for (const d of opts.dropsMs ?? []) {
-    let best = -1, bestD = Infinity;
-    for (let k = 1; k < instances.length; k++) { const dd = Math.abs(bounds[k] - d); if (dd < bestD) { bestD = dd; best = k; } }
-    // "at the drop" = the nearest cut within half a beat (the QA check uses the same rule)
-    if (best > 0 && bestD <= beatMs / 2 + 1) dropCuts.add(best);
-  }
 
   instances.forEach((ins, k) => {
     const m = assigned[k]!;
@@ -355,16 +372,17 @@ export function adaptTemplate(t: TemplateDef, media: AdaptMedia[], opts: AdaptOp
     const focal = m.analysis ? { x: m.analysis.focal.x, y: m.analysis.focal.y } : { x: 0.5, y: 0.5 };
     const clip: Clip = {
       id: `c${k + 1}`, assetId: m.id, startMs, durationMs, source: { inMs, speed }, fit: "cover", focal,
-      keyframes: structuredClone(MOTIONS[motion] ?? {}),
+      keyframes: limitMotion(structuredClone(MOTIONS[motion] ?? {}), durationMs, ins.def.role === "hero" || ins.def.role === "opener" || dropCuts.has(k)),
       effects: [...shared, ...(ins.def.effects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) })),
         ...(m.kind === "image" ? (t.imageEffects ?? []).map((e) => ({ type: e.type, params: withDefaults(e.type, e.params) })) : []),
         // auto-enhance + a filter matched to the picture's mood (from its analysis), under the template's grade
         ...(m.analysis?.tone ? [enhanceEffect(m.analysis.tone, m.analysis.mood ?? moodOf(m.analysis.tone, m.analysis.category, m.analysis.faces.count), enhanceStrength)] : [])],
       sceneId: ins.instanceId,
     };
+    if (["punchZoom", "shakeHit", "pushInFast", "spinIn"].includes(motion)) clip.effects = clip.effects.filter((e) => e.type !== "beatPulse");
     main.clips.push(clip);
     let transitionIn: ScenePlan["transitionIn"];
-    if (k > 0 && (ins.def.transitionIn || t.transitionPalette) && halfT[k] > 0) {
+    if (k > 0 && (ins.def.transitionIn || (t.transitionPalette && structural.has(k))) && halfT[k] > 0) {
       let type = t.transitionPalette ? pickTransition(t.transitionPalette, ins.def, main.clips[k - 1], clip, m, assigned[k - 1]!, usedTransitions, seed, k) : ins.def.transitionIn!.type;
       // on a beat drop: the biggest transition the template has (speed ramp or flash first)
       if (dropCuts.has(k)) {
@@ -455,3 +473,30 @@ const ERA_LOOKS: Record<Era, { effects: EffectRef[]; enhance: number }> = {
   modern: { effects: [{ type: "beatPulse", params: { amount: 0.5 } }, { type: "handheld", params: { amount: 0.15 } }], enhance: 1 },
   futuristic: { effects: [{ type: "holo", params: { amount: 0.65 } }, { type: "beatPulse", params: { amount: 0.35 } }, { type: "handheld", params: { amount: 0.15 } }], enhance: 0.9 },
 };
+
+/**
+ * Camera speed limit (v3.1, user: "breaking"): preset moves are defined per clip, so on a short clip
+ * they moved far too fast and read as a lurch. Each property's change is capped per second (zoom
+ * 0.22/s, pan 0.07/s, roll 8°/s; 1.25x for intentional punches on hero, opening and drop cuts) by
+ * pulling its keyframes toward the move's final value, so the framing where the clip ends is kept.
+ */
+/** peak speed of each easing curve relative to its average speed */
+const EASE_PEAK: Record<string, number> = { linear: 1, glide: 1.17, easeInOut: 1.5, easeIn: 3, easeOut: 3, easeInExpo: 6.9, easeOutExpo: 6.9, easeOutBack: 3.2, step: 1 };
+
+export function limitMotion(k: Keyframes, durationMs: number, punch: boolean): Keyframes {
+  const sec = Math.max(0.2, durationMs / 1000);
+  const vmax: Record<string, number> = { scale: 0.22, x: 0.07, y: 0.07, rotation: 8, rotationY: 14 };
+  const out: Keyframes = { ...k };
+  for (const prop of Object.keys(vmax) as (keyof Keyframes)[]) {
+    const list = k[prop];
+    if (!list || list.length < 2) continue;
+    // the PEAK speed counts, not the average: an ease-in move is 3x faster at its end than on average
+    let worst = 0;
+    for (let i = 1; i < list.length; i++) worst = Math.max(worst, (Math.abs(list[i].v - list[i - 1].v) / Math.max(0.05, (list[i].t - list[i - 1].t) * sec)) * (EASE_PEAK[list[i].ease ?? "linear"] ?? 1));
+    const cap = vmax[prop] * (punch ? 1.25 : 1);
+    if (worst <= cap) continue;
+    const f = cap / worst, end = list[list.length - 1].v;
+    out[prop] = list.map((p) => ({ ...p, v: Math.round((end + (p.v - end) * f) * 1000) / 1000 }));
+  }
+  return out;
+}

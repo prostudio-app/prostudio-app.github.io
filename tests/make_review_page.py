@@ -6,7 +6,7 @@ import html, json, pathlib, re, shutil, sys
 log, shots, out = map(pathlib.Path, sys.argv[1:4])
 out.mkdir(parents=True, exist_ok=True)
 NAMES = {1: "Several transitions", 2: "Visibly different, never repeated", 3: "Effects applied", 4: "Text visible and animating",
-         5: "Chosen length", 6: "Cuts on the beat", 7: "Music drops get impact cuts", 8: "Export matches preview", 9: "Saved for review"}
+         5: "Chosen length", 6: "Cuts on the beat", 7: "Music drops get impact cuts", 8: "Export matches preview", 9: "Saved for review", 10: "No jumps, calm transition rate"}
 rows = []
 for line in log.read_text().splitlines():
     m = re.match(r"quality (fx-[a-z-]+): (PASS|FAIL) (.+?) \(export (\d+)s[^)]*\) \| (.*)$", line)

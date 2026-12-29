@@ -152,11 +152,16 @@ void main() {
     float m;
     vec3 bg, fg;
     if (uHasMask > 0.5) {
-      m = smoothstep(0.35, 0.7, maskAt(fgUv));
+      // soft cut-out edge, averaged over a few nearby points so the low-resolution mask doesn't
+      // shimmer as the picture moves
+      vec2 mo = 1.5 / vec2(textureSize(uMask, 0));
+      float mk = (maskAt(fgUv) * 2.0 + maskAt(fgUv + vec2(mo.x, 0.0)) + maskAt(fgUv - vec2(mo.x, 0.0)) + maskAt(fgUv + vec2(0.0, mo.y)) + maskAt(fgUv - vec2(0.0, mo.y))) / 6.0;
+      m = smoothstep(0.25, 0.75, mk);
       fg = media(fgUv);
       if (uFx4.y > 0.0) {
         vec3 acc = media(bgUv); float r = uFx4.y * 0.03;
-        for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; acc += media(bgUv + vec2(cos(a), sin(a)) * r * (i < 6 ? 0.5 : 1.0)); }
+        // blur samples read the picture directly (each media() call can itself take ~10 samples)
+        for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; acc += tap(bgUv + vec2(cos(a), sin(a)) * r * (i < 6 ? 0.5 : 1.0)); }
         bg = acc / 13.0;
       } else bg = media(bgUv);
     } else {
@@ -181,7 +186,7 @@ void main() {
   if (uFx5.x > 0.0) {
     // cinematic glow: bright parts bleed light around them
     vec2 uv0 = mapUv(p); vec3 b = vec3(0.0);
-    for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; vec2 o2 = vec2(cos(a), sin(a)) * (i < 6 ? 0.01 : 0.022); b += max(grade(enhance(tap(uv0 + o2))) - 0.55, 0.0); }
+    for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; vec2 o2 = vec2(cos(a), sin(a)) * (i < 6 ? 0.01 : 0.022); b += max(tap(uv0 + o2) - 0.55, 0.0); } // bright-pass on the raw picture: same glow, far less work
     col += b / 12.0 * uFx5.x * 2.2;
   }
   if (uFx2.z > 0.0) {
@@ -628,13 +633,19 @@ export class Compositor {
     const bp = num(clip.effects.find((e) => e.type === "beatPulse")?.params.amount, 0);
     if (bp > 0 && this.beats.length) {
       // beat pulse: a quick punch-in on each beat that settles in ~0.15 s; drops hit harder with a shake
+      // pulse on every other beat (the downbeats) and on drops: musical, not busy
       let last = -1;
-      for (const b of this.beats) { if (b <= timeMs) last = b; else break; }
+      for (let i = 0; i < this.beats.length; i++) {
+        const b = this.beats[i];
+        if (b > timeMs) break;
+        if (i % 2 === 0 || this.drops.some((d) => Math.abs(d - b) < 40)) last = b;
+      }
       if (last >= 0) {
         const dt = timeMs - last, drop = this.drops.some((d) => Math.abs(d - last) < 40);
-        const k = Math.exp(-dt / (drop ? 180 : 110));
-        pose.scale *= 1 + bp * (drop ? 0.075 : 0.03) * k;
-        if (drop) pose.x += bp * 0.012 * k * Math.sin(dt * 0.09);
+        // rises over ~50 ms and settles over ~150 ms (a one-frame jump reads as a glitch, not a beat)
+        const env = (1 - Math.exp(-dt / (drop ? 45 : 35))) * Math.exp(-dt / (drop ? 230 : 160)) * 1.6;
+        pose.scale *= 1 + bp * (drop ? 0.025 : 0.015) * env;
+        if (drop) pose.x += bp * 0.004 * env * Math.sin(dt * 0.03);
       }
     }
     const outAspect = this.width / this.height;
@@ -648,7 +659,9 @@ export class Compositor {
     // motion blur follows how fast the frame is moving right now
     const ahead = poseAt(clip.keyframes, Math.min(1, local + 0.02));
     // streak length ~8x the per-frame movement: visible on pans, strong on whips (templates use it as a look)
-    const mdir: [number, number] = [(ahead.x - pose.x) * 12, (ahead.y - pose.y) * 12];
+    // capped and shorter, so blur doesn't pump on and off in the first frames after a cut
+    const capV = (v: number) => Math.max(-0.04, Math.min(0.04, v));
+    const mdir: [number, number] = [capV((ahead.x - pose.x) * 12), capV((ahead.y - pose.y) * 12)];
     const leak = fx.get("lightLeakOverlay");
     const dirBlur = fx.get("directionalBlur");
     this.draw(this.progs.clip, target.fbo, [this.mediaTex[slot], this.maskTex[slot]], (u) => {

@@ -1,6 +1,6 @@
 import { FLAGSHIP_CATEGORIES } from "../templates/flagships";
 import { describe, expect, it } from "vitest";
-import { adaptTemplate, allocateBeats, averageSpeed, chooseWindow, type AdaptMedia } from "./adapt";
+import { adaptTemplate, limitMotion, allocateBeats, averageSpeed, chooseWindow, type AdaptMedia } from "./adapt";
 import { DEMO_TEMPLATES, TEMPLATES, templateById } from "../templates/library";
 import { CATEGORIES } from "../templates/families";
 import { validateTemplate } from "../templates/schema";
@@ -341,5 +341,24 @@ describe("camcorder on-screen text", () => {
     const viaEra = adaptTemplate(templateById("fx-golden-hour")!, tenAndFive(), { output: out, today, era: "retro" });
     expect(viaEra.timeline.tracks.some((t) => t.id === "osd")).toBe(true);
     expect(validateTimeline(r.timeline)).toEqual([]);
+  });
+});
+
+describe("camera speed limit", () => {
+  it("slows a preset move on a short clip, keeping where it ends; punches may be faster", () => {
+    const push = { scale: [{ t: 0, v: 1.02 }, { t: 1, v: 1.26 }] };
+    const short = limitMotion(push, 600, false).scale!;
+    expect(short[1].v).toBe(1.26); // the final framing is kept
+    expect((short[1].v - short[0].v) / 0.6).toBeLessThanOrEqual(0.2201); // ≤ 0.22 zoom per second
+    expect(limitMotion(push, 4000, false)).toEqual(push); // long clip: untouched
+    const punch = limitMotion(push, 600, true).scale!;
+    expect(punch[1].v - punch[0].v).toBeGreaterThan(short[1].v - short[0].v);
+  });
+  it("leaves no clip moving faster than the limit in a fast template", () => {
+    const r = adaptTemplate(templateById("fx-hype-reel")!, tenAndFive(), { output: out });
+    for (const c of r.timeline.tracks[0].clips) {
+      const s = c.keyframes.scale ?? [];
+      for (let i = 1; i < s.length; i++) expect(Math.abs(s[i].v - s[i - 1].v) / Math.max(0.05, (s[i].t - s[i - 1].t) * c.durationMs / 1000)).toBeLessThanOrEqual(0.4401);
+    }
   });
 });

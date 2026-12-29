@@ -41,7 +41,8 @@ export function Player({ timeline, assets, audio, onTime, seekTo }: {
     const css = typeof innerWidth === "number" ? Math.min(innerWidth, 640) : 400; // the player spans the column width
     const longCss = css * Math.max(out.width, out.height) / Math.min(out.width, out.height);
     const screenPx = Math.round(Math.min(longCss, typeof innerHeight === "number" ? innerHeight * 0.75 : longCss) * dpr);
-    return Math.max(720, Math.min(phone ? 1280 : 1920, screenPx, Math.max(out.width, out.height)));
+    // phones start at 960 px: clearly sharper than the old 720, ~44 % less drawing than 1280, so playback stays smooth
+    return Math.max(720, Math.min(phone ? 960 : 1920, screenPx, Math.max(out.width, out.height)));
   });
   const renderMs = useRef<number[]>([]);
   const k = Math.min(1, edge / Math.max(out.width, out.height));
@@ -54,6 +55,8 @@ export function Player({ timeline, assets, audio, onTime, seekTo }: {
     s.rendering = true;
     const t0 = performance.now();
     try {
+      // sharpening only on a still (paused / scrubbing) frame: playback stays light, a paused frame is crisp
+      if (comp.current) comp.current.sharpen = s.playing ? 0 : 0.35;
       await comp.current?.render(tlRef.current, ms, media.current!);
       if (s.playing) {
         const r = renderMs.current;
