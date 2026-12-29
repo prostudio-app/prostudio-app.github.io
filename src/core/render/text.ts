@@ -85,12 +85,12 @@ export const ANIMATIONS: Record<string, Anim> = {
   wave: { unit: "letter", from: { dy: 0.4, alpha: 0 }, ease: "easeOut", stagger: 0.03, enter: 0.4, special: "wave" },
   // special looks
   handwritten: { unit: "line", from: {}, ease: "easeInOut", stagger: 0.15, enter: 0.6, special: "handwritten" },
-  neonFlicker: { unit: "line", from: {}, ease: "linear", stagger: 0, enter: 0.35, special: "neon" },
+  neonFlicker: { unit: "line", from: { alpha: 0 }, ease: "easeOut", stagger: 0, enter: 0.35, special: "neon" },
   glitchText: { unit: "line", from: {}, ease: "linear", stagger: 0, enter: 0.3, special: "glitch" },
   blockReveal: { unit: "line", from: {}, ease: "easeInOut", stagger: 0.12, enter: 0.4, special: "block" },
   cinematicTitle: { unit: "line", from: { scale: 1.12, blur: 8, alpha: 0 }, ease: "easeOut", stagger: 0.2, enter: 0.45, special: "track" },
-  zoomIn: { unit: "line", from: { scale: 0.4, alpha: 0, blur: 4 }, ease: "easeOutExpo", stagger: 0.08, enter: 0.25 },
-  zoomOut: { unit: "line", from: { scale: 2.2, alpha: 0, blur: 6 }, ease: "easeOutExpo", stagger: 0.08, enter: 0.25 },
+  zoomIn: { unit: "line", from: { scale: 0.5, alpha: 0, blur: 4 }, ease: "easeOut", stagger: 0.08, enter: 0.3 },
+  zoomOut: { unit: "line", from: { scale: 1.7, alpha: 0, blur: 6 }, ease: "easeOut", stagger: 0.08, enter: 0.3 },
   spinIn: { unit: "line", from: { rot: -25, scale: 0.6, alpha: 0 }, ease: "easeOutBack", stagger: 0.08, enter: 0.3 },
   swing: { unit: "letter", from: { rot: -60, alpha: 0 }, ease: "easeOutBack", stagger: 0.04, enter: 0.45 },
   pulse: { unit: "line", from: { scale: 1.3, alpha: 0 }, ease: "easeOut", stagger: 0, enter: 0.2, special: "breathe" },
@@ -194,7 +194,10 @@ export function drawText(g: G, clip: Clip, local: number, W: number, H: number, 
   const cx = s.x !== undefined ? s.x * W : box.x;
   const cy = (s.y !== undefined ? s.y * H : box.y) - blockH / 2 + lh / 2;
   const enter = Math.min(1, local / Math.max(0.01, anim.enter));
-  const exit = Math.min(1, (1 - local) / 0.12);
+  // fade out over at least ~0.25 s, eased, so short captions don't vanish in one frame
+  const exitSpan = Math.min(0.4, Math.max(0.12, 250 / Math.max(1, clip.durationMs)));
+  const exitRaw = Math.min(1, Math.max(0, (1 - local) / exitSpan));
+  const exit = exitRaw * exitRaw * (3 - 2 * exitRaw);
   const lineW = (t: string) => g.measureText(t).width + spacing * Math.max(0, t.length - 1);
   const startX = (w: number) => (align === "center" ? cx - w / 2 : align === "right" ? cx - w : cx);
 
@@ -207,8 +210,10 @@ export function drawText(g: G, clip: Clip, local: number, W: number, H: number, 
     g.fillStyle = s.gradient?.[0] ?? "#ffd166";
     g.fillRect(cx - px * 0.4, cy - lh * 0.7, px * 0.12, (blockH + lh * 0.4 + (spec.sub ? px * 0.8 : 0)) * e);
   } else if (spec.layout === "callout") {
-    const e = EASE.easeOutBack(Math.min(1, local / 0.2)) * exit;
-    g.save(); g.translate(cx, cy + blockH / 2 - lh / 2); g.scale(e, e);
+    // the bubble grows and fades in smoothly (a full-size spring-in in a few frames reads as a pop)
+    const grow = EASE.easeOut(Math.min(1, local / 0.3));
+    const e = (0.85 + 0.15 * grow) * exit;
+    g.save(); g.globalAlpha = grow * exit; g.translate(cx, cy + blockH / 2 - lh / 2); g.scale(e, e);
     g.fillStyle = s.background ?? "#ffffff";
     roundRect(g, -widest / 2 - px * 0.5, -blockH / 2 - px * 0.4, widest + px, blockH + px * 0.8, px * 0.4); g.fill();
     g.beginPath(); g.moveTo(-px * 0.4, blockH / 2 + px * 0.35); g.lineTo(-px * 1.2, blockH / 2 + px * 1.3); g.lineTo(px * 0.3, blockH / 2 + px * 0.35); g.closePath(); g.fill();
@@ -247,7 +252,8 @@ export function drawText(g: G, clip: Clip, local: number, W: number, H: number, 
     const startAt = (i / Math.max(1, totalUnits)) * (1 - span);
     return Math.min(1, Math.max(0, (enter - startAt) / span));
   };
-  const flicker = anim.special === "neon" ? (enter < 1 ? (Math.sin(local * 90) > 0.2 || enter > 0.8 ? 1 : 0.15) : 1) : 1;
+  // neon warming up: a gentle flutter that settles (a hard on/off reads as a glitch)
+  const flicker = anim.special === "neon" ? (enter < 1 ? 0.55 + 0.45 * enter + 0.12 * Math.sin(local * 60) * (1 - enter) : 1) : 1;
 
   lines.forEach((ln, li) => {
     const y = cy + li * lh;

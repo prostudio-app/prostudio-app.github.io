@@ -477,9 +477,12 @@ const ERA_LOOKS: Record<Era, { effects: EffectRef[]; enhance: number }> = {
 /**
  * Camera speed limit (v3.1, user: "breaking"): preset moves are defined per clip, so on a short clip
  * they moved far too fast and read as a lurch. Each property's change is capped per second (zoom
- * 0.22/s, pan 0.07/s, roll 8°/s; double for intentional punches on hero, opening and drop cuts) by
+ * 0.22/s, pan 0.07/s, roll 8°/s; 1.25x for intentional punches on hero, opening and drop cuts) by
  * pulling its keyframes toward the move's final value, so the framing where the clip ends is kept.
  */
+/** peak speed of each easing curve relative to its average speed */
+const EASE_PEAK: Record<string, number> = { linear: 1, glide: 1.17, easeInOut: 1.5, easeIn: 3, easeOut: 3, easeInExpo: 6.9, easeOutExpo: 6.9, easeOutBack: 3.2, step: 1 };
+
 export function limitMotion(k: Keyframes, durationMs: number, punch: boolean): Keyframes {
   const sec = Math.max(0.2, durationMs / 1000);
   const vmax: Record<string, number> = { scale: 0.22, x: 0.07, y: 0.07, rotation: 8, rotationY: 14 };
@@ -487,9 +490,10 @@ export function limitMotion(k: Keyframes, durationMs: number, punch: boolean): K
   for (const prop of Object.keys(vmax) as (keyof Keyframes)[]) {
     const list = k[prop];
     if (!list || list.length < 2) continue;
+    // the PEAK speed counts, not the average: an ease-in move is 3x faster at its end than on average
     let worst = 0;
-    for (let i = 1; i < list.length; i++) worst = Math.max(worst, Math.abs(list[i].v - list[i - 1].v) / Math.max(0.05, (list[i].t - list[i - 1].t) * sec));
-    const cap = vmax[prop] * (punch ? 2 : 1);
+    for (let i = 1; i < list.length; i++) worst = Math.max(worst, (Math.abs(list[i].v - list[i - 1].v) / Math.max(0.05, (list[i].t - list[i - 1].t) * sec)) * (EASE_PEAK[list[i].ease ?? "linear"] ?? 1));
+    const cap = vmax[prop] * (punch ? 1.25 : 1);
     if (worst <= cap) continue;
     const f = cap / worst, end = list[list.length - 1].v;
     out[prop] = list.map((p) => ({ ...p, v: Math.round((end + (p.v - end) * f) * 1000) / 1000 }));

@@ -643,9 +643,9 @@ export class Compositor {
       if (last >= 0) {
         const dt = timeMs - last, drop = this.drops.some((d) => Math.abs(d - last) < 40);
         // rises over ~50 ms and settles over ~150 ms (a one-frame jump reads as a glitch, not a beat)
-        const env = (1 - Math.exp(-dt / 22)) * Math.exp(-dt / (drop ? 190 : 140)) * 1.6;
-        pose.scale *= 1 + bp * (drop ? 0.045 : 0.02) * env;
-        if (drop) pose.x += bp * 0.006 * env * Math.sin(dt * 0.045);
+        const env = (1 - Math.exp(-dt / (drop ? 45 : 35))) * Math.exp(-dt / (drop ? 230 : 160)) * 1.6;
+        pose.scale *= 1 + bp * (drop ? 0.025 : 0.015) * env;
+        if (drop) pose.x += bp * 0.004 * env * Math.sin(dt * 0.03);
       }
     }
     const outAspect = this.width / this.height;
@@ -659,7 +659,9 @@ export class Compositor {
     // motion blur follows how fast the frame is moving right now
     const ahead = poseAt(clip.keyframes, Math.min(1, local + 0.02));
     // streak length ~8x the per-frame movement: visible on pans, strong on whips (templates use it as a look)
-    const mdir: [number, number] = [(ahead.x - pose.x) * 12, (ahead.y - pose.y) * 12];
+    // capped and shorter, so blur doesn't pump on and off in the first frames after a cut
+    const capV = (v: number) => Math.max(-0.04, Math.min(0.04, v));
+    const mdir: [number, number] = [capV((ahead.x - pose.x) * 12), capV((ahead.y - pose.y) * 12)];
     const leak = fx.get("lightLeakOverlay");
     const dirBlur = fx.get("directionalBlur");
     this.draw(this.progs.clip, target.fbo, [this.mediaTex[slot], this.maskTex[slot]], (u) => {

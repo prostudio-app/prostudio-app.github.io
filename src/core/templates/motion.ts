@@ -16,8 +16,8 @@ export const MOTIONS: Record<string, Keyframes> = {
   tiltUp: { scale: [{ t: 0, v: 1.18 }, { t: 1, v: 1.18 }], y: [{ t: 0, v: 0.07 }, { t: 1, v: -0.07, ease: "glide" }] },
   tiltDown: { scale: [{ t: 0, v: 1.18 }, { t: 1, v: 1.18 }], y: [{ t: 0, v: -0.07 }, { t: 1, v: 0.07, ease: "glide" }] },
   drift: { scale: [{ t: 0, v: 1.1 }, { t: 1, v: 1.16, ease: "linear" }], x: [{ t: 0, v: -0.02 }, { t: 1, v: 0.02 }], y: [{ t: 0, v: 0.015 }, { t: 1, v: -0.015 }] },
-  shakeHit: { scale: [{ t: 0, v: 1.12 }, { t: 1, v: 1.12 }], x: [{ t: 0, v: 0.01, ease: "easeInOut" }, { t: 0.08, v: -0.009, ease: "easeInOut" }, { t: 0.16, v: 0.005, ease: "easeInOut" }, { t: 0.26, v: -0.002, ease: "easeInOut" }, { t: 0.36, v: 0, ease: "easeInOut" }] },
-  spinIn: { scale: [{ t: 0, v: 1.26 }, { t: 0.5, v: 1.09, ease: "easeOut" }, { t: 1, v: 1.12, ease: "glide" }], rotation: [{ t: 0, v: -6 }, { t: 0.5, v: 0, ease: "easeOut" }] },
+  shakeHit: { scale: [{ t: 0, v: 1.12 }, { t: 1, v: 1.12 }], x: [{ t: 0, v: 0.006, ease: "easeInOut" }, { t: 0.08, v: -0.0055, ease: "easeInOut" }, { t: 0.16, v: 0.003, ease: "easeInOut" }, { t: 0.26, v: -0.001, ease: "easeInOut" }, { t: 0.36, v: 0, ease: "easeInOut" }] },
+  spinIn: { scale: [{ t: 0, v: 1.2 }, { t: 0.5, v: 1.09, ease: "easeInOut" }, { t: 1, v: 1.12, ease: "glide" }], rotation: [{ t: 0, v: -4 }, { t: 0.5, v: 0, ease: "easeInOut" }] },
   swing3d: { scale: [{ t: 0, v: 1.12 }, { t: 1, v: 1.12 }], rotationY: [{ t: 0, v: -14 }, { t: 1, v: 10, ease: "glide" }] },
   riseFade: { scale: [{ t: 0, v: 1.1 }, { t: 1, v: 1.14 }], y: [{ t: 0, v: 0.04 }, { t: 0.35, v: 0, ease: "easeOut" }], opacity: [{ t: 0, v: 0 }, { t: 0.2, v: 1 }] },
 };
